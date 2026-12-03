@@ -1,5 +1,9 @@
 # wake-on-demand
 
+[![CI](https://github.com/mikehr03/wake-on-demand/actions/workflows/ci.yml/badge.svg)](https://github.com/mikehr03/wake-on-demand/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mikehr03/wake-on-demand)](https://github.com/mikehr03/wake-on-demand/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Wake a sleeping server **automatically when someone opens one of its services** – no
 manual Wake-on-LAN, no always-on power bill.
 
@@ -34,15 +38,30 @@ Seerr stay reachable from anywhere.
 
 ## Quick start (Docker)
 
+Prebuilt images for **amd64** and **arm64** (e.g. Raspberry Pi) are published to
+GitHub Container Registry:
+
 ```bash
-git clone https://github.com/mikehr03/wake-on-demand.git
-cd wake-on-demand
-cp config.example.yaml config.yaml   # edit MAC, IP, services, hostnames
-docker compose up -d --build
+mkdir wake-on-demand && cd wake-on-demand
+curl -O https://raw.githubusercontent.com/mikehr03/wake-on-demand/main/docker-compose.yml
+curl -o config.yaml https://raw.githubusercontent.com/mikehr03/wake-on-demand/main/config.example.yaml
+# edit config.yaml: MAC, IP, services, hostnames
+docker compose up -d
 ```
 
-`network_mode: host` is required so the broadcast reaches your LAN. The service listens
-on port `8080`.
+Or directly:
+
+```bash
+docker run -d --name wake-on-demand --network host --restart unless-stopped \
+  -v "$PWD/config.yaml:/config/config.yaml:ro" ghcr.io/mikehr03/wake-on-demand:1
+```
+
+Image tags: `1` (latest 1.x, recommended), `1.0`, `1.0.0`, `latest`.
+
+`--network host` is required so the broadcast reaches your LAN. The service listens on
+port `8080`.
+
+To build it yourself instead: `git clone` this repo and use `build: .` in the compose file.
 
 ### Without Docker (systemd)
 

@@ -1,6 +1,7 @@
 services:
   wake-on-demand:
-    build: .
+    image: ghcr.io/mikehr03/wake-on-demand:1
+    # build: .   # alternatively build it yourself
     container_name: wake-on-demand
     restart: unless-stopped
     # Host networking is required so the broadcast magic packet reaches the LAN.
