@@ -1,0 +1,39 @@
+# Copy to config.yaml and adjust. config.yaml is git-ignored.
+
+server:
+  name: "Media Server"
+  mac: "AA:BB:CC:DD:EE:FF"       # MAC of the NIC that receives Wake-on-LAN
+  ip: "192.168.1.50"             # IP used to check if services are up
+  broadcast: "255.255.255.255"   # or the subnet broadcast, e.g. 192.168.1.255
+
+  wake_port: 9
+  wake_packets: 3                # packets per wake attempt
+  wake_packet_interval: 0.4      # seconds between packets
+
+  timeout: 120                   # max seconds a request waits for the service
+  check_interval: 1              # seconds between port checks while waiting
+  wake_cooldown: 300             # no new wake packets within this window
+  reachable_cache_seconds: 5     # cache "service is up" to avoid a TCP probe per request
+
+# Optional: protects /check/<service> and /status.
+# Can also be set via the WAKE_API_TOKEN environment variable (preferred).
+# api_token: "change-me"
+
+forward_auth:
+  # Requests to these path prefixes never trigger a wake (e.g. background polling
+  # from Jellyfin apps that would otherwise keep waking the server).
+  ignore_wake_paths:
+    - /branding/configuration
+    - /users/me
+    - /displaypreferences/livetv
+    - /displaypreferences/usersettings
+  # Substring match on the User-Agent header.
+  ignore_wake_user_agents: []
+
+services:
+  jellyfin:
+    name: "Jellyfin"
+    port: 8096
+
+host_service_map:
+  jellyfin.example.com: jellyfin

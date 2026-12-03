@@ -1,0 +1,12 @@
+services:
+  wake-on-demand:
+    build: .
+    container_name: wake-on-demand
+    restart: unless-stopped
+    # Host networking is required so the broadcast magic packet reaches the LAN.
+    network_mode: host
+    environment:
+      - LOG_LEVEL=INFO
+      # - WAKE_API_TOKEN=change-me
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
