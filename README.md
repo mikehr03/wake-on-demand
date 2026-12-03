@@ -24,6 +24,23 @@ Browser ──► Reverse proxy ──forward-auth──► wake-on-demand ─�
 I use it to keep my storage/media server in S3 sleep most of the day while Jellyfin and
 Seerr stay reachable from anywhere.
 
+> **Using Zoraxy?** There is also a native plugin:
+> **[zoraxy-wake-on-demand](https://github.com/mikehr03/zoraxy-wake-on-demand)** – no extra
+> container, configured in the Zoraxy UI. It only works if Zoraxy and the server are in the
+> same network/VLAN (see below).
+
+## Network requirement: where to run it
+
+Wake-on-LAN is a **broadcast**, and broadcasts don't cross routers or VLANs. Run
+`wake-on-demand` in the **same network/VLAN as the sleeping server** – the reverse proxy can
+live anywhere, it only needs to reach wake-on-demand over HTTP.
+
+| Setup | Use |
+|---|---|
+| Reverse proxy in a DMZ / other VLAN than the server | ✅ this service, running in the server's VLAN |
+| Zoraxy and server in the same network | ✅ either – the [Zoraxy plugin](https://github.com/mikehr03/zoraxy-wake-on-demand) is simpler |
+| Any other reverse proxy (Traefik, Caddy, nginx, …) | ✅ this service |
+
 ## Features
 
 - Wake on first request, wait until the target port answers (configurable timeout)
