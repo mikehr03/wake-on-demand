@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-client 
  && pip install --no-cache-dir -r requirements.txt \
  && useradd -r -m -u 10001 wake \
  && mkdir -p /data /config && chown wake:wake /data
-COPY app.py history.py dashboard.py notify.py waiting_page.py timeplan.py power.py automation.py mqtt_ha.py \
+COPY app.py history.py dashboard.py notify.py waiting_page.py timeplan.py power.py automation.py mqtt_ha.py busy.py \
      gunicorn.conf.py docker-entrypoint.sh ./
 COPY static ./static
 

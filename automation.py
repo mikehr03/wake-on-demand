@@ -433,11 +433,11 @@ def window_end(windows: tuple, now: float) -> float | None:
     return None
 
 
-def build_report(state: "State", period: str, days: int, now: float | None = None) -> dict:
+def build_report(state: "State", period: str, days: int, now: float | None = None, lang: str | None = None) -> dict:
     """Summary of the last `days` full days (yesterday back), for notifications and the dashboard."""
     now = now or time.time()
     cfg = state.cfg
-    de = getattr(cfg.notifications, "language", "en") == "de"
+    de = (lang or getattr(cfg.notifications, "language", "en")) == "de"
     t = REPORT_DE if de else REPORT_EN
     data = state.events.charts(days + 1, now)
     n = len(data["days"]) - 1                 # leave out today

@@ -904,7 +904,7 @@ async function loadStats() {
 $("#reportPreview").addEventListener("click", async () => {
   const out = $("#reportText");
   try {
-    const d = await api("report", { method: "POST", body: { period: "week" } });
+    const d = await api("report", { method: "POST", body: { period: "week", lang } });
     out.textContent = `${d.from} – ${d.to}\n\n${d.summary}`;
   } catch (err) { out.textContent = err.message; }
   out.classList.remove("hidden");

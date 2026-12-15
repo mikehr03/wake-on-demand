@@ -684,7 +684,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         period = (request.get_json(silent=True) or {}).get("period", "week")
         days = 7 if period == "week" else 30
         from automation import build_report
-        rep = build_report(state, period, days) if not (request.get_json(silent=True) or {}).get("send") \
+        lang = (request.get_json(silent=True) or {}).get("lang")
+        rep = build_report(state, period, days, lang=lang) if not (request.get_json(silent=True) or {}).get("send") \
             else automation().send_report(period, days)
         return jsonify(ok=True, **rep)
 

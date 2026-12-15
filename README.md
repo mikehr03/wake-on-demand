@@ -246,6 +246,69 @@ Everything in this section is **off until you configure it** for a server.
   Browsers only offer this over HTTPS (or `localhost`), so put the dashboard behind your
   internal reverse proxy with a certificate.
 
+### Energy, calendar, presence and more (1.3)
+
+Again: everything is **off until configured**.
+
+- **Busy check before sleeping** – auto-sleep first asks the server whether it is still
+  doing something, and tries again 5 minutes later if so (a failing check counts as busy):
+  ```yaml
+      busy_checks:
+        - type: jellyfin                 # playback (also paused) and running tasks (library scan)
+          url: http://192.168.7.10:8096
+          api_key: "…"                   # Jellyfin → Dashboard → API keys
+          # include_paused: false
+        - type: command                  # over the SSH sleep settings; exit code 0 = busy
+          command: "pgrep -x rsync || pgrep -x borg"
+        - type: homeassistant            # entity in this state = busy
+          entity_id: binary_sensor.nas_backup
+          state: "on"
+  ```
+- **Energy and costs** – `power_sensor: sensor.big_power` (a power sensor in Home
+  Assistant, W or kW) is read every 30 s. The statistics show kWh per day, costs
+  (`energy: {price_per_kwh: 0.32, currency: €}`) and the saving compared with running
+  around the clock (average awake power × measured hours). `awake_above_watts: 25` also
+  counts the server as awake while it boots or runs without its services.
+- **Statistics over years** – daily summaries are kept when the detailed events are pruned
+  by `history.retention_days` / `max_size_mb`, so the charts and the daily CSV keep going back.
+- **Reports** – `reports: {weekly: true, monthly: true, weekday: mon, time: "08:00"}` sends a
+  summary to your notification targets (`on_report: true`): wakes, timeouts, awake hours,
+  boot time, kWh/costs/savings, and who woke the servers most. "Show weekly report" in the
+  statistics tab shows it right away.
+- **Who wakes the servers** – ranking by client IP and app (Jellyfin Android, Infuse,
+  Swiftfin, browsers …) in the statistics.
+- **Slow boot warning** – `boot_warning: {factor: 2}` warns (notification `on_slow_boot`,
+  history, Home Assistant event) when a wake takes more than twice the usual time (median of
+  the last 20, at least 5 wakes and 15 s more) – often a failing disk or an update.
+- **CSV export** – daily summary and all events, from the statistics tab.
+- **Prometheus/Grafana** – more metrics (`server_up`, `awake_seconds`, `idle_seconds`,
+  `power_watts`, `energy_today_kwh`, `keep_awake_seconds`, `sleep_blocked`,
+  `sleeps_total`, `someone_home`) and a ready dashboard:
+  [`docs/grafana/wake-on-demand-dashboard.json`](docs/grafana/wake-on-demand-dashboard.json).
+- **Calendar** – `calendar: {entity_id: calendar.movie_night, before_minutes: 10, match: ""}`
+  wakes the server before every event of a Home Assistant calendar (optionally only events
+  whose title contains `match`) and keeps it awake until the event ends.
+- **Presence** – `presence: {entities: [person.mike, person.anna], away_idle_minutes: 10,
+  wake_on_arrival: [big]}`: while nobody is home, auto-sleep uses the shorter idle time; when
+  the first person comes home, the listed servers wake.
+- **Backup windows** – `backup_windows: ["sun 03:00-05:00"]` wakes the server when the window
+  starts, never puts it to sleep during the window, and puts it back to sleep right after the
+  window if nobody used it.
+- **Wake across VLANs** – a second wake-on-demand inside the server's network acts as relay:
+  `wake_relay: {url: http://10.0.30.5:8080, token: "…"}` on the server; the relay instance
+  needs `WAKE_API_TOKEN` set to that token (without a token `/relay/wake` is refused).
+- **Home Assistant** – new MQTT entities: energy today, cost today, "kept awake by" (calendar,
+  backup window or busy reason), someone home, and the events `slow_boot`, `busy` plus a hub
+  event entity (`report`, `someone_home`, `nobody_home`). Three blueprints (wake when the TV
+  turns on, keep awake while something is on, notify on events) and a dashboard card are in
+  [`docs/homeassistant/`](docs/homeassistant/).
+- **Roles** – with SSO, `DASHBOARD_ADMIN_GROUPS=admins` makes everyone else a "user": they
+  see the overview and statistics and can wake, keep awake and put to sleep, but not change
+  settings or see logs, history and client IPs. Password login is always admin.
+- **Config history** – every save from the dashboard keeps the previous file (last 50). The
+  YAML view lists the versions, shows a diff against the current file (secrets masked) and
+  restores a version with one click.
+
 ### Login through Authelia or Authentik (optional)
 
 Put the dashboard behind your reverse proxy with Authelia/Authentik forward-auth and let
@@ -259,6 +322,7 @@ wake-on-demand trust the user header the proxy sets:
       # - DASHBOARD_GROUPS_HEADER=Remote-Groups
       # - DASHBOARD_ALLOWED_USERS=mike
       # - DASHBOARD_LOGOUT_URL=https://auth.example.com/logout
+      # - DASHBOARD_ADMIN_GROUPS=admins            # optional: everyone else may only view and wake
 ```
 
 The header is only trusted from `DASHBOARD_TRUSTED_PROXIES`; without that list SSO stays off.
@@ -312,6 +376,7 @@ be in the same network/VLAN as wake-on-demand (or reachable by your broadcast ad
 | `/status` | Reachability of all configured services (token) |
 | `/health` | Liveness of wake-on-demand itself, never wakes anything |
 | `/metrics` | Prometheus metrics (token) |
+| `/relay/wake` | Send a magic packet in this network for another instance (POST, token required) |
 
 Home Assistant can also use `/check/<service>` and the MQTT topics; the dashboard API is for
 the dashboard only.
