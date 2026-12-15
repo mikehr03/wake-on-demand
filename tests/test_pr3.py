@@ -175,6 +175,7 @@ def test_auto_sleep_after_idle(tmp_path, slept):
     state.activity["big"] = now - 31 * 60
     auto.tick(now + 2, up={"big": True, "nas": False})
     assert wait_for(lambda: slept == ["127.0.0.1"])
+    assert wait_for(lambda: state.events.recent(kind="sleep"))   # written right after the command
     rows = state.events.recent(kind="sleep")
     assert rows[0]["status"] == "ok" and rows[0]["source"] == "auto"
 

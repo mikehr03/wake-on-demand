@@ -335,6 +335,7 @@ def test_presence_shortens_idle_and_wakes_on_arrival(tmp_path, fake, slept):
     auto.tick(now + 2, up={"big": True})
     assert auto.home is False
     assert wait_for(lambda: slept == ["127.0.0.1"])
+    assert wait_for(lambda: state.events.recent(kind="sleep"))
     assert "nobody home" in state.events.recent(kind="sleep")[0]["reason"]
     woke = []
     state.wake_server = lambda key, **kw: woke.append((key, kw["source"]))
@@ -362,6 +363,7 @@ def test_backup_window_wakes_holds_and_sleeps_after(tmp_path, slept):
     state.idle_seconds = lambda key: 999999                 # nobody used it
     auto.tick(sun_0300 + 2 * 3600 + 60, up={"big": True})
     assert wait_for(lambda: slept == ["127.0.0.1"])
+    assert wait_for(lambda: state.events.recent(kind="sleep"))
     assert state.events.recent(kind="sleep")[0]["source"] == "backup"
 
 
