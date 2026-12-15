@@ -24,6 +24,15 @@ Browser ──► Reverse proxy ──forward-auth──► wake-on-demand ─�
 I use it to keep my storage/media server in S3 sleep most of the day while Jellyfin and
 Seerr stay reachable from anywhere.
 
+Since 1.1 it comes with a **web dashboard** for status, history, logs and settings – no more
+terminal for day-to-day use.
+
+| Overview | Overview (dark, German) |
+|---|---|
+| ![Dashboard overview](docs/screenshots/overview.png) | ![Dashboard overview in dark mode, German](docs/screenshots/overview-dark-de.png) |
+| **Settings** | **Waiting page** |
+| ![Settings editor](docs/screenshots/settings.png) | ![Waiting page shown while the server boots](docs/screenshots/waiting-page.png) |
+
 > **Using Zoraxy?** There is also a native plugin:
 > **[zoraxy-wake-on-demand](https://github.com/mikehr03/zoraxy-wake-on-demand)** – no extra
 > container, configured in the Zoraxy UI. It only works if Zoraxy and the server are in the
@@ -52,7 +61,10 @@ live anywhere, it only needs to reach wake-on-demand over HTTP.
 - No internal details (IPs, hostnames) in responses that could reach the internet
 - **Multiple servers** – each with its own MAC/IP, timeouts and services
 - **Web dashboard** – live status, wake history, live logs and a settings editor (no restart
-  needed), "Wake now" buttons and one-click ignore rules for apps that keep waking the server
+  needed), "Wake now" buttons and one-click ignore rules for apps that keep waking the server;
+  English/German, light/dark/auto theme
+- **Waiting page** for browsers while the server boots, **quiet hours**, **notifications**
+  (ntfy, Gotify, Discord, webhook) and **Prometheus metrics**
 - Optional token for the manual `/check/<service>` and `/status` endpoints
 - Three dependencies, Docker image runs as non-root
 
@@ -65,7 +77,8 @@ GitHub Container Registry:
 mkdir wake-on-demand && cd wake-on-demand
 curl -O https://raw.githubusercontent.com/mikehr03/wake-on-demand/main/docker-compose.yml
 curl -o config.yaml https://raw.githubusercontent.com/mikehr03/wake-on-demand/main/config.example.yaml
-# edit config.yaml: MAC, IP, services, hostnames
+# edit docker-compose.yml: DASHBOARD_PASSWORD, TZ
+# edit config.yaml: MAC, IP, services, hostnames (or later in the dashboard)
 docker compose up -d
 ```
 
@@ -73,17 +86,40 @@ Or directly:
 
 ```bash
 docker run -d --name wake-on-demand --network host --restart unless-stopped \
-  -e DASHBOARD_PASSWORD=change-me \
+  -e DASHBOARD_PASSWORD=change-me -e TZ=Europe/Berlin \
   -v "$PWD/config.yaml:/config/config.yaml" -v "$PWD/data:/data" \
   ghcr.io/mikehr03/wake-on-demand:1
 ```
 
-Image tags: `1` (latest 1.x, recommended), `1.0`, `1.0.0`, `latest`.
+Image tags: `1` (latest 1.x, recommended), `1.1`, `1.1.0`, `latest`.
 
 `--network host` is required so the broadcast reaches your LAN. The forward-auth API listens
 on port `8080`, the dashboard on port `8081`.
 
 To build it yourself instead: `git clone` this repo and use `build: .` in the compose file.
+
+### Upgrading from 1.0
+
+1.1 is a drop-in update: your existing `config.yaml` (single `server:` layout) keeps working
+unchanged. To get the dashboard, adjust your compose file:
+
+```yaml
+    environment:
+      - DASHBOARD_PASSWORD=change-me   # enables the dashboard on port 8081
+      - TZ=Europe/Berlin               # for quiet hours
+    volumes:
+      - ./config.yaml:/config/config.yaml   # remove ":ro" so the dashboard can save
+      - ./data:/data                        # new: wake history (SQLite)
+```
+
+Then `docker compose pull && docker compose up -d`.
+
+- The first time you **save in the dashboard**, `config.yaml` is rewritten in the new
+  `servers:` layout. Comments are not kept, the previous file stays next to it as
+  `config.yaml.bak`. If you want to keep your comments, edit in the YAML view instead.
+- Reverse proxy in a DMZ? Allow it to reach port **8080** only, never **8081**.
+- Without `DASHBOARD_PASSWORD` the dashboard stays off. The browser waiting page is on by
+  default; set `forward_auth.waiting_page: false` to keep the 1.0 behaviour.
 
 ### Without Docker (systemd)
 
