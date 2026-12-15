@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wake-on-demand</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%2322a06b'/></svg>">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div id="login" class="login hidden">
+    <form id="loginForm" class="card login-card">
+      <h1>wake-on-demand</h1>
+      <p class="muted" id="loginHint">Sign in to the dashboard.</p>
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit" class="primary">Sign in</button>
+      <p class="error" id="loginError"></p>
+    </form>
+  </div>
+
+  <div id="main" class="hidden">
+    <header>
+      <div class="brand"><span class="dot"></span> wake-on-demand</div>
+      <nav>
+        <button data-tab="overview" class="active">Overview</button>
+        <button data-tab="history">History</button>
+        <button data-tab="logs">Logs</button>
+        <button data-tab="settings">Settings</button>
+      </nav>
+      <button id="logout" class="ghost">Sign out</button>
+    </header>
+
+    <main>
+      <section id="tab-overview">
+        <div id="notices"></div>
+        <div id="stats" class="stats"></div>
+        <div id="servers" class="servers"></div>
+        <h2>Top wake triggers <span class="muted">(last 7 days)</span></h2>
+        <p class="muted small">Requests that woke a server. Background polling from apps shows up here – ignore it with one click.</p>
+        <table class="table" id="triggers"></table>
+      </section>
+
+      <section id="tab-history" class="hidden">
+        <div class="toolbar">
+          <select id="histKind">
+            <option value="">All events</option>
+            <option value="wake">Wakes</option>
+            <option value="suppressed">Suppressed</option>
+            <option value="rejected">Rejected hosts</option>
+            <option value="config">Config changes</option>
+          </select>
+          <select id="histService"><option value="">All services</option></select>
+          <button id="histRefresh" class="ghost">Refresh</button>
+        </div>
+        <table class="table" id="history"></table>
+        <button id="histMore" class="ghost hidden">Load more</button>
+      </section>
+
+      <section id="tab-logs" class="hidden">
+        <div class="toolbar">
+          <input id="logFilter" placeholder="Filter…">
+          <select id="logLevel">
+            <option value="">All levels</option>
+            <option value="INFO">Info and above</option>
+            <option value="WARNING">Warnings and errors</option>
+          </select>
+          <label class="check"><input type="checkbox" id="logFollow" checked> Follow</label>
+          <button id="logClear" class="ghost">Clear view</button>
+        </div>
+        <pre id="logs" class="logs"></pre>
+      </section>
+
+      <section id="tab-settings" class="hidden">
+        <div id="settingsNotice"></div>
+        <form id="settingsForm">
+          <div id="serverForms"></div>
+          <button type="button" id="addServer" class="ghost">+ Add server</button>
+
+          <div class="card">
+            <h3>Ignore rules</h3>
+            <p class="muted small">Requests matching these never wake a server. One per line.</p>
+            <div class="grid2">
+              <label>Path prefixes<textarea id="ignorePaths" rows="6" spellcheck="false"></textarea></label>
+              <label>User-Agent contains<textarea id="ignoreUAs" rows="6" spellcheck="false"></textarea></label>
+            </div>
+          </div>
+
+          <div class="savebar">
+            <span class="muted small" id="configPath"></span>
+            <span class="error" id="saveError"></span>
+            <button type="button" id="reloadConfig" class="ghost">Discard changes</button>
+            <button type="submit" class="primary" id="saveBtn">Save &amp; apply</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <template id="serverTpl">
+    <div class="card server-form">
+      <div class="row-between">
+        <h3 class="server-title">Server</h3>
+        <button type="button" class="ghost danger remove-server">Remove server</button>
+      </div>
+      <div class="grid4">
+        <label>Key<input data-f="key" required pattern="[a-z0-9][a-z0-9_.\-]*" title="a-z, 0-9, - _ ."></label>
+        <label>Name<input data-f="name"></label>
+        <label>MAC address<input data-f="mac" required placeholder="AA:BB:CC:DD:EE:FF"></label>
+        <label>IP address<input data-f="ip" required placeholder="192.168.1.50"></label>
+      </div>
+      <details>
+        <summary>Advanced</summary>
+        <div class="grid4">
+          <label>Broadcast<input data-f="broadcast"></label>
+          <label>Wake port<input data-f="wake_port" type="number" min="1" max="65535"></label>
+          <label>Packets per wake<input data-f="wake_packets" type="number" min="1"></label>
+          <label>Packet interval (s)<input data-f="wake_packet_interval" type="number" step="0.1" min="0"></label>
+          <label>Timeout (s)<input data-f="timeout" type="number" min="1"></label>
+          <label>Check interval (s)<input data-f="check_interval" type="number" step="0.1" min="0.1"></label>
+          <label>Wake cooldown (s)<input data-f="wake_cooldown" type="number" min="0"></label>
+          <label>"Is up" cache (s)<input data-f="reachable_cache_seconds" type="number" step="0.5" min="0"></label>
+        </div>
+      </details>
+      <h4>Services</h4>
+      <table class="table services-table">
+        <thead><tr><th>Key</th><th>Name</th><th>Port</th><th>Hostnames (comma separated)</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button type="button" class="ghost add-service">+ Add service</button>
+    </div>
+  </template>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

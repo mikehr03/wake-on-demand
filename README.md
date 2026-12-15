@@ -50,8 +50,11 @@ live anywhere, it only needs to reach wake-on-demand over HTTP.
   waking the server
 - Short "is up" cache, so normal traffic doesn't cost an extra TCP probe per request
 - No internal details (IPs, hostnames) in responses that could reach the internet
+- **Multiple servers** – each with its own MAC/IP, timeouts and services
+- **Web dashboard** – live status, wake history, live logs and a settings editor (no restart
+  needed), "Wake now" buttons and one-click ignore rules for apps that keep waking the server
 - Optional token for the manual `/check/<service>` and `/status` endpoints
-- Single file, three dependencies, Docker image runs as non-root
+- Three dependencies, Docker image runs as non-root
 
 ## Quick start (Docker)
 
@@ -70,13 +73,15 @@ Or directly:
 
 ```bash
 docker run -d --name wake-on-demand --network host --restart unless-stopped \
-  -v "$PWD/config.yaml:/config/config.yaml:ro" ghcr.io/mikehr03/wake-on-demand:1
+  -e DASHBOARD_PASSWORD=change-me \
+  -v "$PWD/config.yaml:/config/config.yaml" -v "$PWD/data:/data" \
+  ghcr.io/mikehr03/wake-on-demand:1
 ```
 
 Image tags: `1` (latest 1.x, recommended), `1.0`, `1.0.0`, `latest`.
 
-`--network host` is required so the broadcast reaches your LAN. The service listens on
-port `8080`.
+`--network host` is required so the broadcast reaches your LAN. The forward-auth API listens
+on port `8080`, the dashboard on port `8081`.
 
 To build it yourself instead: `git clone` this repo and use `build: .` in the compose file.
 
@@ -84,11 +89,39 @@ To build it yourself instead: `git clone` this repo and use `build: .` in the co
 
 ```bash
 python3 -m venv venv && venv/bin/pip install -r requirements.txt
-WAKE_CONFIG=/opt/wake-on-demand/config.yaml \
-  venv/bin/gunicorn -w 1 --threads 32 --timeout 180 -b 0.0.0.0:8080 "app:create_app()"
+WAKE_CONFIG=/opt/wake-on-demand/config.yaml DASHBOARD_PASSWORD=change-me DASHBOARD_PORT=8081 \
+  venv/bin/gunicorn --config gunicorn.conf.py "app:create_app()"
 ```
 
 Keep **one worker** (`-w 1`) and scale with threads – the wake cooldown lives in memory.
+
+## Web dashboard
+
+Open `http://<host>:8081` and sign in with `DASHBOARD_PASSWORD`. Without that variable the
+dashboard is disabled.
+
+- **Overview** – every server and service (awake/asleep), last wake and how long the boot
+  took, cooldown, "Wake now" buttons, and the requests that woke a server most often. Apps
+  that poll in the background show up there; one click adds their path or User-Agent to the
+  ignore rules.
+- **History** – wakes (with host, path, User-Agent, client and which proxy asked),
+  suppressed requests, unknown hosts and config changes. Stored in SQLite under `/data`
+  (90 days).
+- **Logs** – live log view with filter, instead of `docker logs -f`.
+- **Settings** – servers, services, hostnames, timeouts and ignore rules as a form. Saving
+  validates the config, writes `config.yaml` (previous version kept as `config.yaml.bak`)
+  and applies it immediately. Comments in `config.yaml` are not kept when the dashboard
+  saves it. Mount the file with `:ro` to make it read-only in the dashboard.
+
+**Keep the dashboard internal.** Forward-auth (`8080`) and dashboard (`8081`) listen on
+separate ports, and each port only answers its own paths. If your reverse proxy sits in a
+DMZ, allow only DMZ → `8080` in the firewall. The dashboard has a password, rate-limited
+logins and CSRF protection, but it is meant for your LAN, not the internet. Set
+`DASHBOARD_COOKIE_SECURE=true` if you put it behind HTTPS.
+
+The container starts as root only to make the mounted `config.yaml` and `/data` writable for
+its user, then drops to `PUID`/`PGID` (default `10001`). Set them to your host user if you
+want to keep owning the files.
 
 ## Reverse proxy setup
 
@@ -102,12 +135,21 @@ The proxy must pass the original host (`X-Forwarded-Host` or `Host`) and ideally
 (`X-Forwarded-Uri`). Make sure the proxy's forward-auth **timeout is at least
 `server.timeout`**, otherwise the first request fails while the server is still booting.
 
-Map public hostnames to services in `config.yaml`:
+Map public hostnames to services in `config.yaml` (or in the dashboard):
 
 ```yaml
-host_service_map:
-  jellyfin.example.com: jellyfin
+servers:
+  media:
+    mac: "AA:BB:CC:DD:EE:FF"
+    ip: "192.168.1.50"
+    services:
+      jellyfin:
+        port: 8096
+        hosts: [jellyfin.example.com]
 ```
+
+One instance can wake several servers: add more entries under `servers`. They all need to
+be in the same network/VLAN as wake-on-demand (or reachable by your broadcast address).
 
 ## Endpoints
 
@@ -122,9 +164,20 @@ Token: `X-Wake-Token: <token>` header or `?token=<token>`, set via `WAKE_API_TOK
 
 ## Configuration
 
-See [`config.example.yaml`](config.example.yaml) – every option is commented.
-Environment variables: `WAKE_CONFIG` (config path), `WAKE_API_TOKEN`, `LOG_LEVEL`
-(`DEBUG` logs all proxy headers – handy when setting up a new proxy).
+See [`config.example.yaml`](config.example.yaml) – every option is commented. The 1.0
+single-server layout (`server:` + `services:` + `host_service_map:`) keeps working; when you
+save in the dashboard it is rewritten in the `servers:` layout.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `WAKE_CONFIG` | `/config/config.yaml` | Config path |
+| `WAKE_DATA_DIR` | `/data` | Wake history database |
+| `DASHBOARD_PASSWORD` | – | Enables the dashboard |
+| `DASHBOARD_PORT` | `8081` | Dashboard port (same as `PORT` = no split) |
+| `PORT` | `8080` | Forward-auth API port |
+| `WAKE_API_TOKEN` | – | Token for `/check` and `/status` |
+| `LOG_LEVEL` | `INFO` | `DEBUG` logs all proxy headers – handy when setting up a new proxy |
+| `PUID` / `PGID` | `10001` | User the container runs as |
 
 ## Security notes
 

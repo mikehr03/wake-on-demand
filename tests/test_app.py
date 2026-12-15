@@ -13,9 +13,13 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+SERVER_FIELDS = {f for f in wake.Server.__dataclass_fields__}
+
+
 def make_cfg(port: int, **kw) -> wake.Config:
-    defaults = dict(
-        server_name="Test",
+    server = dict(
+        key="test",
+        name="Test",
         mac="AA:BB:CC:DD:EE:FF",
         ip="127.0.0.1",
         broadcast="127.255.255.255",
@@ -24,12 +28,20 @@ def make_cfg(port: int, **kw) -> wake.Config:
         timeout=2,
         check_interval=0.1,
         wake_cooldown=60,
-        services={"media": wake.Service("media", "Media", port)},
+    )
+    server.update({k: v for k, v in kw.items() if k in SERVER_FIELDS})
+    rest = dict(
+        servers={"test": wake.Server(**server)},
+        services={"media": wake.Service("media", "Media", port, "test")},
         host_service_map={"media.example.com": "media"},
         ignore_wake_paths=("/users/me",),
     )
-    defaults.update(kw)
-    return wake.Config(**defaults)
+    rest.update({k: v for k, v in kw.items() if k not in SERVER_FIELDS})
+    return wake.Config(**rest)
+
+
+def waker(app) -> wake.Waker:
+    return app.config["STATE"].wakers["test"]
 
 
 class Listener:
@@ -111,7 +123,7 @@ def test_concurrent_requests_send_one_wake():
     port = free_port()
     app = wake.create_app(make_cfg(port, timeout=0.5))
     sent = []
-    app.config["WAKER"].send_magic_packets = lambda: sent.append(1)
+    waker(app).send_magic_packets = lambda: sent.append(1)
     results = []
 
     def hit():

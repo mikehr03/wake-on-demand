@@ -8,6 +8,13 @@ services:
     network_mode: host
     environment:
       - LOG_LEVEL=INFO
+      # Enables the web dashboard on port 8081 (DASHBOARD_PORT). Pick a strong password.
+      - DASHBOARD_PASSWORD=change-me
       # - WAKE_API_TOKEN=change-me
+      # - PUID=1000   # owner of config.yaml / data on the host (default 10001)
+      # - PGID=1000
     volumes:
-      - ./config.yaml:/config/config.yaml:ro
+      # Writable, so settings can be changed in the dashboard. Add :ro to lock it.
+      - ./config.yaml:/config/config.yaml
+      # Wake history (SQLite)
+      - ./data:/data
