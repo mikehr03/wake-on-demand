@@ -8,7 +8,10 @@ dashboard stays internal.
 from __future__ import annotations
 
 import copy
+import csv
+import difflib
 import hashlib
+import io
 import hmac
 import ipaddress
 import json
@@ -25,7 +28,7 @@ import urllib.error
 import urllib.request
 
 import yaml
-from flask import Blueprint, Flask, jsonify, request, send_from_directory, session
+from flask import Blueprint, Flask, Response, jsonify, request, send_from_directory, session
 
 import app as core
 import history
@@ -69,6 +72,26 @@ def config_for_editing(raw: dict) -> dict:
         server["ha_wake"] = dict(server.get("ha_wake") or {})
         server["sleep"] = dict(server.get("sleep") or {})
         server["auto_sleep"] = dict(server.get("auto_sleep") or {})
+        server["backup_windows"] = _as_list(server.get("backup_windows"))
+        cal = server.get("calendar") or {}
+        if isinstance(cal, str):
+            cal = {"entity_id": cal}
+        server["calendar"] = {"entity_id": cal.get("entity_id", ""), "before_minutes": cal.get("before_minutes", 10),
+                              "match": cal.get("match", "")}
+        relay = server.get("wake_relay") or {}
+        if isinstance(relay, str):
+            relay = {"url": relay}
+        server["wake_relay"] = {"url": relay.get("url", ""), "token": MASK if relay.get("token") else ""}
+        checks = []
+        for c in server.get("busy_checks") or []:
+            if isinstance(c, dict):
+                c = dict(c)
+                if c.get("api_key"):
+                    c["api_key"] = MASK
+                checks.append(c)
+        server["busy_checks"] = checks
+        server.setdefault("power_sensor", "")
+        server.setdefault("awake_above_watts", 0)
         for key, svc in (server.get("services") or {}).items():
             svc.setdefault("hosts", [])
             by_service[str(key).lower()] = svc
@@ -100,6 +123,19 @@ def config_for_editing(raw: dict) -> dict:
     hist.setdefault("retention_days", history.RETENTION_DAYS)
     hist.setdefault("max_size_mb", 0)
     data["history"] = hist
+    energy = dict(data.get("energy") or {})
+    data["energy"] = {"price_per_kwh": energy.get("price_per_kwh", 0), "currency": energy.get("currency", "€")}
+    pres = dict(data.get("presence") or {})
+    data["presence"] = {"entities": _as_list(pres.get("entities")) if not isinstance(pres.get("entities"), str)
+                        else [e for e in re.split(r"[,\s]+", pres["entities"]) if e],
+                        "away_idle_minutes": pres.get("away_idle_minutes", 0),
+                        "wake_on_arrival": _as_list(pres.get("wake_on_arrival"))
+                        if not isinstance(pres.get("wake_on_arrival"), str)
+                        else [e for e in re.split(r"[,\s]+", pres["wake_on_arrival"]) if e]}
+    rep = dict(data.get("reports") or {})
+    data["reports"] = {"weekly": bool(rep.get("weekly")), "monthly": bool(rep.get("monthly")),
+                       "time": str(rep.get("time") or "08:00"), "weekday": str(rep.get("weekday") or "mon")}
+    data["boot_warning"] = {"factor": (data.get("boot_warning") or {}).get("factor", 0)}
     return data
 
 
@@ -110,6 +146,22 @@ def _restore_secrets(data: dict, previous: dict) -> dict:
         sec = data.get(section)
         if isinstance(sec, dict) and sec.get(key) == MASK:
             sec[key] = (previous.get(section) or {}).get(key, "")
+    old_servers = core.to_canonical(previous).get("servers") or {} if previous else {}
+    for skey, server in (data.get("servers") or {}).items():
+        if not isinstance(server, dict):
+            continue
+        old = old_servers.get(skey) or {}
+        relay = server.get("wake_relay")
+        if isinstance(relay, dict) and relay.get("token") == MASK:
+            old_relay = old.get("wake_relay") if isinstance(old.get("wake_relay"), dict) else {}
+            relay["token"] = old_relay.get("token", "")
+        old_checks = [c for c in old.get("busy_checks") or [] if isinstance(c, dict)]
+        for i, c in enumerate(server.get("busy_checks") or []):
+            if isinstance(c, dict) and c.get("api_key") == MASK:
+                # Same position and type first, else the first stored key of that type.
+                same = old_checks[i] if i < len(old_checks) and old_checks[i].get("type") == c.get("type") else None
+                same = same or next((o for o in old_checks if o.get("type") == c.get("type") and o.get("api_key")), {})
+                c["api_key"] = same.get("api_key", "")
     return data
 
 
@@ -145,6 +197,33 @@ def _clean_server(s: dict) -> dict:
         server["auto_sleep"] = {"idle_minutes": auto["idle_minutes"]}
     if not float(server.get("awake_warning_hours") or 0):
         server.pop("awake_warning_hours", None)
+    if not float(server.get("awake_above_watts") or 0):
+        server.pop("awake_above_watts", None)
+    backups = _as_list(server.pop("backup_windows", None))
+    if backups:
+        server["backup_windows"] = backups
+    cal = server.pop("calendar", None) or {}
+    if isinstance(cal, dict) and str(cal.get("entity_id") or "").strip():
+        clean = {"entity_id": str(cal["entity_id"]).strip()}
+        if cal.get("before_minutes") not in (None, "") and float(cal["before_minutes"]) != 10:
+            clean["before_minutes"] = cal["before_minutes"]
+        if str(cal.get("match") or "").strip():
+            clean["match"] = str(cal["match"]).strip()
+        server["calendar"] = clean
+    relay = server.pop("wake_relay", None) or {}
+    if isinstance(relay, dict) and str(relay.get("url") or "").strip():
+        server["wake_relay"] = {k: v for k, v in relay.items() if v not in (None, "")}
+    checks = []
+    for c in server.pop("busy_checks", None) or []:
+        if isinstance(c, dict) and c.get("type"):
+            keep = {"jellyfin": ("url", "api_key", "include_paused"), "command": ("command",),
+                    "homeassistant": ("entity_id", "state")}.get(c["type"], ())
+            item = {"type": c["type"], **{k: c[k] for k in keep if c.get(k) not in (None, "")}}
+            if item.get("include_paused") is True:
+                item.pop("include_paused")
+            checks.append(item)
+    if checks:
+        server["busy_checks"] = checks
     return server
 
 
@@ -205,6 +284,26 @@ def _clean_for_file(data: dict) -> dict:
         hist_out["max_size_mb"] = hist["max_size_mb"]
     if hist_out:
         out["history"] = hist_out
+    energy = data.get("energy") or {}
+    if float(energy.get("price_per_kwh") or 0):
+        out["energy"] = {"price_per_kwh": float(energy["price_per_kwh"]),
+                         "currency": str(energy.get("currency") or "€")}
+    pres = data.get("presence") or {}
+    ents = _as_list(pres.get("entities"))
+    if ents:
+        out["presence"] = {"entities": ents}
+        if float(pres.get("away_idle_minutes") or 0):
+            out["presence"]["away_idle_minutes"] = float(pres["away_idle_minutes"])
+        arrive = _as_list(pres.get("wake_on_arrival"))
+        if arrive:
+            out["presence"]["wake_on_arrival"] = arrive
+    rep = data.get("reports") or {}
+    if rep.get("weekly") or rep.get("monthly"):
+        out["reports"] = {"weekly": bool(rep.get("weekly")), "monthly": bool(rep.get("monthly")),
+                          "time": str(rep.get("time") or "08:00"), "weekday": str(rep.get("weekday") or "mon")}
+    factor = float((data.get("boot_warning") or {}).get("factor") or 0)
+    if factor:
+        out["boot_warning"] = {"factor": factor}
     return out
 
 
@@ -224,7 +323,7 @@ def write_config(path: Path, data: dict, previous_raw: dict) -> None:
         fh.write(text)
 
 
-_SECRET_RE = re.compile(r"(?m)^(\s*(?:-\s+)?(api_token|token|password):[ \t]*)(\S.*)$")
+_SECRET_RE = re.compile(r"(?m)^(\s*(?:-\s+)?(api_token|token|password|api_key):[ \t]*)(\S.*)$")
 
 
 def mask_token(text: str) -> str:
@@ -269,6 +368,9 @@ class SSO:
     DASHBOARD_ALLOWED_GROUPS   optional, comma separated; groups come from
                                DASHBOARD_GROUPS_HEADER (Remote-Groups / X-authentik-groups)
     DASHBOARD_LOGOUT_URL       optional, where "Sign out" leads
+    DASHBOARD_ADMIN_GROUPS     optional, comma separated: only these groups may change
+                               settings. Everyone else who may log in gets the "user"
+                               role (view, wake, keep awake, sleep). Password login = admin.
     """
 
     def __init__(self, env: Any = None) -> None:
@@ -279,13 +381,14 @@ class SSO:
         self.users = {u.lower() for u in split(env.get("DASHBOARD_ALLOWED_USERS"))}
         self.groups = {g.lower() for g in split(env.get("DASHBOARD_ALLOWED_GROUPS"))}
         self.logout_url = (env.get("DASHBOARD_LOGOUT_URL") or "").strip()
+        self.admin_groups = {g.lower() for g in split(env.get("DASHBOARD_ADMIN_GROUPS"))}
         self.proxies = []
         for p in split(env.get("DASHBOARD_TRUSTED_PROXIES")):
             try:
                 self.proxies.append(ipaddress.ip_network(p, strict=False))
             except ValueError:
                 LOG.warning("DASHBOARD_TRUSTED_PROXIES: ignoring invalid entry %r", p)
-        if self.groups and not self.groups_header:
+        if (self.groups or self.admin_groups) and not self.groups_header:
             self.groups_header = "Remote-Groups"
         if self.header and not self.proxies:
             LOG.warning("DASHBOARD_AUTH_HEADER is set but DASHBOARD_TRUSTED_PROXIES is empty – "
@@ -309,11 +412,18 @@ class SSO:
             return None
         if self.users and user.lower() not in self.users:
             return None
-        if self.groups:
-            have = {g.strip().lower() for g in re.split(r"[,|]", req.headers.get(self.groups_header) or "")}
-            if not have & self.groups:
-                return None
+        if self.groups and not self._groups(req) & (self.groups | self.admin_groups):
+            return None
         return user
+
+    def _groups(self, req: Any) -> set[str]:
+        return {g.strip().lower() for g in re.split(r"[,|]", req.headers.get(self.groups_header) or "") if g.strip()}
+
+    def role(self, req: Any) -> str:
+        """admin or user, for a request that sso.user() accepted."""
+        if not self.admin_groups:
+            return "admin"
+        return "admin" if self._groups(req) & self.admin_groups else "user"
 
 
 def register_dashboard(app: Flask, *, password: str | None) -> None:
@@ -344,6 +454,17 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     def automation():
         return app.config["AUTOMATION"]
 
+    # Endpoints only the admin role may use (settings, tests, history and raw data with client IPs).
+    admin_only = {"get_config", "put_config", "get_raw", "put_raw", "test_server", "test_notify",
+                  "test_homeassistant", "test_mqtt", "add_ignore", "history_clear", "history_info",
+                  "list_events", "list_logs", "config_versions", "config_version", "config_restore",
+                  "export_events", "export_daily", "report_now", "set_switch"}
+
+    def role() -> str:
+        if session.get("auth"):
+            return "admin"
+        return sso.role(request) if sso.user(request) else "admin"
+
     @bp.before_request
     def guard():
         if request.endpoint in ("dashboard.index", "dashboard.asset", "dashboard.manifest",
@@ -357,6 +478,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             return None
         if not session.get("auth") and not sso.user(request):
             return err(401, "Login required")
+        if (request.endpoint or "").split(".")[-1] in admin_only and role() != "admin":
+            return err(403, "Only admins can do this")
         return None
 
     # -- pages -------------------------------------------------------------- #
@@ -388,7 +511,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         user = sso.user(request)
         return jsonify(ok=True, authenticated=bool(session.get("auth") or user),
                        enabled=bool(password or sso.enabled), password=bool(password),
-                       sso=bool(user), user=user or "", logout_url=sso.logout_url if user else "")
+                       sso=bool(user), user=user or "", logout_url=sso.logout_url if user else "",
+                       role=role() if (session.get("auth") or user) else "")
 
     @bp.post("/api/login")
     def login():
@@ -461,7 +585,9 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 **info,
             })
         mq = auto.mqtt
-        return jsonify(ok=True, servers=servers, stats=events.stats(),
+        return jsonify(ok=True, servers=servers, stats=events.stats(), role=role(),
+                       presence=None if not cfg.presence else {"home": auto.home, "who": auto.home_names},
+                       energy={"price_per_kwh": cfg.price_per_kwh, "currency": cfg.currency},
                        history_persistent=events.persistent,
                        config_writable=_config_writable(),
                        mqtt={"enabled": bool(cfg.mqtt and cfg.mqtt.enabled),
@@ -522,8 +648,45 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     def charts():
         data = events.charts(request.args.get("days", 30, type=int))
         names = {k: s.name for k, s in state.cfg.servers.items()}
-        data["names"] = {k: names.get(k, k) for k in data["servers"]}
+        data["names"] = {k: names.get(k, k) for k in set(data["servers"]) | set(data["energy"])}
+        data["price_per_kwh"], data["currency"] = state.cfg.price_per_kwh, state.cfg.currency
+        if role() != "admin":   # client IPs are for admins
+            data["clients"] = [{**c, "client": "", "user_agent": ""} for c in data["clients"]]
         return jsonify(ok=True, **data)
+
+    # -- export ------------------------------------------------------------- #
+    def _csv(name: str, header: list[str], rows: list) -> Response:
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(header)
+        for r in rows:
+            w.writerow(["" if v is None else v for v in r])
+        return Response(buf.getvalue(), mimetype="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @bp.get("/api/export/events.csv")
+    def export_events():
+        days = max(1, min(request.args.get("days", 90, type=int), 3660))
+        rows = [[time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r[1])), *r] for r in events.export_events(days)]
+        return _csv(f"wake-events-{time.strftime('%Y%m%d')}.csv", ["time", *history.COLUMNS], rows)
+
+    @bp.get("/api/export/daily.csv")
+    def export_daily():
+        rows = events.export_daily()
+        price = state.cfg.price_per_kwh
+        out = [[*r, round((r[8] or 0) * price, 2) if price else None] for r in rows]
+        return _csv(f"wake-daily-{time.strftime('%Y%m%d')}.csv",
+                    ["day", "server", "wakes_ok", "wakes_timeout", "boot_avg_s", "awake_h", "sleeps", "suppressed",
+                     "kwh", "cost"], out)
+
+    @bp.post("/api/report")
+    def report_now():
+        period = (request.get_json(silent=True) or {}).get("period", "week")
+        days = 7 if period == "week" else 30
+        from automation import build_report
+        rep = build_report(state, period, days) if not (request.get_json(silent=True) or {}).get("send") \
+            else automation().send_report(period, days)
+        return jsonify(ok=True, **rep)
 
     @bp.get("/api/history/info")
     def history_info():
@@ -587,7 +750,9 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 env_token=os.environ.get("WAKE_API_TOKEN"))
         except (core.ConfigError, KeyError, TypeError, ValueError, AttributeError) as e:
             return err(400, str(e) if isinstance(e, core.ConfigError) else f"Invalid config: {e}")
+        _version_before()
         write_config(state.config_path, data, previous)
+        _version_after(detail)
         state.apply(cfg)
         events.record_config(detail)
         LOG.info("Config updated from dashboard (%s): %d server(s), %d service(s)",
@@ -643,11 +808,70 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             Path(str(state.config_path) + ".bak").write_text(previous_text, encoding="utf-8")
         except OSError:
             pass
+        _version_before()
         with open(state.config_path, "w", encoding="utf-8") as fh:
             fh.write(text if text.endswith("\n") else text + "\n")
+        _version_after("yaml")
         state.apply(cfg)
         events.record_config("yaml")
         LOG.info("Config updated from dashboard (YAML editor)")
+        return jsonify(ok=True)
+
+    # -- config history ---------------------------------------------------------- #
+    def _current_text() -> str:
+        try:
+            return state.config_path.read_text(encoding="utf-8") if state.config_path else ""
+        except OSError:
+            return ""
+
+    def _version_before() -> None:
+        text = _current_text()
+        if text:
+            events.save_config_version(text, "before change")
+
+    def _version_after(detail: str) -> None:
+        text = _current_text()
+        if text:
+            events.save_config_version(text, detail)
+
+    @bp.get("/api/config/versions")
+    def config_versions():
+        current = _current_text()
+        versions = events.config_versions()
+        if versions and current:
+            latest = events.config_version(versions[0]["id"])
+            versions[0]["current"] = latest == current
+        return jsonify(ok=True, versions=versions)
+
+    @bp.get("/api/config/versions/<int:vid>")
+    def config_version(vid: int):
+        text = events.config_version(vid)
+        if text is None:
+            return err(404, "Unknown version")
+        current = mask_token(_current_text())
+        old = mask_token(text)
+        diff = "".join(difflib.unified_diff(old.splitlines(True), current.splitlines(True),
+                                            fromfile=f"version {vid}", tofile="current", n=2))
+        return jsonify(ok=True, yaml=old, diff=diff)
+
+    @bp.post("/api/config/versions/<int:vid>/restore")
+    def config_restore(vid: int):
+        if not _config_writable():
+            return err(409, "The config file is read-only. Mount it writable (without :ro) to edit it here.")
+        text = events.config_version(vid)
+        if text is None:
+            return err(404, "Unknown version")
+        try:
+            cfg = core.parse_config(yaml.safe_load(text), env_token=os.environ.get("WAKE_API_TOKEN"))
+        except (core.ConfigError, yaml.YAMLError) as e:
+            return err(400, f"This version is not valid any more: {e}")
+        _version_before()
+        with open(state.config_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        _version_after(f"restored version {vid}")
+        state.apply(cfg)
+        events.record_config(f"restored version {vid}")
+        LOG.info("Config restored to version %d from the dashboard", vid)
         return jsonify(ok=True)
 
     # -- tests -------------------------------------------------------------- #

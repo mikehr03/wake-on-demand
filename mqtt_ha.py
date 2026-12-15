@@ -32,7 +32,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 LOG = logging.getLogger("wake-on-demand")
 SWITCHES = {"auto_sleep": "Auto-sleep", "wake_schedule": "Scheduled wake", "quiet_hours": "Quiet hours"}
-EVENT_TYPES = ["wake", "ready", "timeout", "sleep", "sleep_failed", "awake_long", "power_up", "power_down"]
+EVENT_TYPES = ["wake", "ready", "timeout", "sleep", "sleep_failed", "awake_long", "power_up", "power_down",
+               "slow_boot", "busy"]
+HUB_EVENT_TYPES = ["report", "someone_home", "nobody_home"]
 FOREVER_HOURS = 24 * 365 * 10
 
 
@@ -124,6 +126,11 @@ def server_state(auto: "Automation", key: str) -> dict:
         "keep_awake_hours": 0 if not keep_left else (FOREVER_HOURS if keep_left > 86400 * 365
                                                      else round(keep_left / 3600, 1)),
         "keep_awake_until": _iso(info.get("keep_awake_until")) if keep_left < 86400 * 365 else None,
+        "power_w": info.get("watts"),
+        "energy_today_kwh": info.get("energy_today_kwh"),
+        "cost_today": info.get("cost_today"),
+        "held_by": ", ".join(h["reason"] for h in info.get("holds") or []) or None,
+        "busy_reason": info.get("busy_reason"),
         "auto_sleep": "ON" if info["switches"]["auto_sleep"] else "OFF",
         "wake_schedule": "ON" if info["switches"]["wake_schedule"] else "OFF",
         "quiet_hours": "ON" if info["switches"]["quiet_hours"] else "OFF",
@@ -256,6 +263,12 @@ class MQTTBridge:
     def _on_state_event(self, event: str, server: str, data: dict) -> None:
         if event == "power":
             event = "power_up" if data.get("up") else "power_down"
+        if not server:   # hub-wide: reports, presence
+            if event == "presence":
+                event = "someone_home" if data.get("home") else "nobody_home"
+            if self.connected and event in HUB_EVENT_TYPES:
+                self.client.publish(f"{self.base}/hub/event", json.dumps({"event_type": event, **data}))
+            return
         if self.connected and event in EVENT_TYPES:
             self.client.publish(f"{self.base}/{server}/event", json.dumps({"event_type": event, **data}))
         threading.Timer(1.0, self.publish_server, args=(server,)).start()
@@ -281,6 +294,7 @@ class MQTTBridge:
             "rejected_24h": stats["rejected_24h"],
             "history_mb": round(info["size_bytes"] / 1048576, 2),
             "servers_awake": sum(1 for v in self.auto.up.values() if v),
+            "someone_home": self.auto.home,
         }), retain=True)
 
     # -- discovery -------------------------------------------------------------- #
@@ -311,6 +325,12 @@ class MQTTBridge:
             if unit:
                 p["unit_of_measurement"] = unit
             add("sensor", "hub", obj, p)
+        add("event", "hub", "event", {"name": "Events", "state_topic": f"{base}/hub/event",
+                                      "event_types": HUB_EVENT_TYPES, "device": hub_dev})
+        if cfg.presence:
+            add("binary_sensor", "hub", "someone_home", {
+                "name": "Someone home (as seen by wake-on-demand)", "state_topic": hub_state, "device": hub_dev,
+                "value_template": "{{ 'ON' if value_json.someone_home else 'OFF' }}", "device_class": "presence"})
 
         for key, server in cfg.servers.items():
             st = f"{base}/{key}/state"
@@ -352,6 +372,19 @@ class MQTTBridge:
                 ("last_wake_trigger", "Last wake trigger", {"icon": "mdi:gesture-tap"}),
             ):
                 add("sensor", key, obj, {**common, "name": name, "value_template": v(obj), **extra})
+            if server.power_sensor:
+                add("sensor", key, "energy_today", {**common, "name": "Energy today", "value_template":
+                                                    v("energy_today_kwh"), "device_class": "energy",
+                                                    "unit_of_measurement": "kWh", "state_class": "total_increasing"})
+                if cfg.price_per_kwh:
+                    add("sensor", key, "cost_today", {**common, "name": "Cost today", "value_template":
+                                                      v("cost_today"), "device_class": "monetary",
+                                                      "unit_of_measurement": {"€": "EUR", "$": "USD", "£": "GBP"}.get(
+                                                          cfg.currency, cfg.currency), "icon": "mdi:cash"})
+            if server.calendar or server.backup_windows or server.busy_checks:
+                add("sensor", key, "held_by", {**common, "name": "Kept awake by", "value_template":
+                                               "{{ value_json.held_by or value_json.busy_reason or 'nothing' }}",
+                                               "icon": "mdi:lock-clock"})
             if server.auto_sleep_minutes:
                 add("sensor", key, "sleep_in_minutes", {**common, "name": "Auto-sleep in",
                                                         "value_template": v("sleep_in_minutes"),

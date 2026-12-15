@@ -1,0 +1,80 @@
+blueprint:
+  name: wake-on-demand – notify on server events
+  description: >-
+    Sends a notification (e.g. to the Home Assistant app) when wake-on-demand
+    reports an event for a server: woke up, did not wake, went to sleep, sleep
+    failed, not sleeping for hours, slow boot, busy. Uses the event entity of the
+    MQTT integration (event.wod_<server>_event).
+  domain: automation
+  source_url: https://github.com/mikehr03/wake-on-demand/blob/main/docs/homeassistant/blueprints/wake_on_demand_notify.yaml
+  input:
+    event_entity:
+      name: Event entity of the server
+      description: e.g. event.wod_big_event
+      selector:
+        entity:
+          filter:
+            - domain: event
+              integration: mqtt
+    event_types:
+      name: Events
+      default: [timeout, sleep_failed, awake_long, slow_boot]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Wake started
+              value: wake
+            - label: Server is up
+              value: ready
+            - label: Server did not wake
+              value: timeout
+            - label: Went to sleep
+              value: sleep
+            - label: Sleep failed
+              value: sleep_failed
+            - label: Not sleeping for hours
+              value: awake_long
+            - label: Boot took unusually long
+              value: slow_boot
+            - label: Sleep postponed (busy)
+              value: busy
+            - label: Powered on
+              value: power_up
+            - label: Powered off
+              value: power_down
+    notify_action:
+      name: Notify action
+      description: e.g. notify.mobile_app_mikes_iphone
+      selector:
+        text:
+
+mode: queued
+variables:
+  wanted: !input event_types
+  notify_action: !input notify_action
+
+triggers:
+  - trigger: state
+    entity_id: !input event_entity
+    not_from: [unavailable, unknown]
+
+conditions:
+  - "{{ trigger.to_state.attributes.event_type in wanted }}"
+
+actions:
+  - action: "{{ notify_action }}"
+    data:
+      title: "{{ state_attr(trigger.entity_id, 'friendly_name') | replace(' Events', '') }}"
+      message: >-
+        {% set a = trigger.to_state.attributes %}
+        {% set e = a.event_type %}
+        {% if e == 'ready' %}is up after {{ a.seconds }} s
+        {% elif e == 'timeout' %}did not wake within {{ a.seconds }} s
+        {% elif e == 'sleep' %}went to sleep ({{ a.reason or a.source }})
+        {% elif e == 'sleep_failed' %}could not be put to sleep: {{ a.error }}
+        {% elif e == 'awake_long' %}has been awake for {{ a.hours }} h
+        {% elif e == 'slow_boot' %}booted in {{ a.seconds }} s – usually {{ a.median }} s
+        {% elif e == 'busy' %}stays awake: {{ a.reason }}
+        {% elif e == 'wake' %}is being woken ({{ a.trigger }})
+        {% else %}{{ e }}{% endif %}

@@ -1,0 +1,85 @@
+blueprint:
+  name: wake-on-demand – wake a server when a device turns on
+  description: >-
+    Wakes a sleeping server as soon as a device turns on – e.g. the TV, so
+    Jellyfin is ready before the app opens. Optionally keeps it awake while the
+    device stays on. Needs the MQTT integration of wake-on-demand.
+  domain: automation
+  source_url: https://github.com/mikehr03/wake-on-demand/blob/main/docs/homeassistant/blueprints/wake_on_demand_wake_with_device.yaml
+  input:
+    device:
+      name: Device
+      description: TV, media player, PC, switch …
+      selector:
+        entity:
+          filter:
+            - domain: [media_player, switch, binary_sensor, light, remote, input_boolean]
+    wake_button:
+      name: Wake button of the server
+      description: e.g. button.wod_big_wake
+      selector:
+        entity:
+          filter:
+            - domain: button
+              integration: mqtt
+    keep_awake:
+      name: Keep-awake number of the server (optional)
+      description: e.g. number.wod_big_keep_awake – set while the device is on, cleared when it turns off.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: number
+              integration: mqtt
+    keep_hours:
+      name: Keep awake for (hours) while the device is on
+      default: 4
+      selector:
+        number:
+          min: 0.5
+          max: 48
+          step: 0.5
+          unit_of_measurement: h
+
+mode: restart
+variables:
+  keep_awake: !input keep_awake
+  keep_hours: !input keep_hours
+
+triggers:
+  - trigger: state
+    entity_id: !input device
+    from: ["off", "standby", "unavailable"]
+    id: "on"
+  - trigger: state
+    entity_id: !input device
+    to: ["off", "standby"]
+    id: "off"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: "on"
+        sequence:
+          - action: button.press
+            target:
+              entity_id: !input wake_button
+          - if:
+              - "{{ keep_awake != '' }}"
+            then:
+              - action: number.set_value
+                target:
+                  entity_id: "{{ keep_awake }}"
+                data:
+                  value: "{{ keep_hours }}"
+      - conditions:
+          - condition: trigger
+            id: "off"
+          - "{{ keep_awake != '' }}"
+        sequence:
+          - action: number.set_value
+            target:
+              entity_id: "{{ keep_awake }}"
+            data:
+              value: 0

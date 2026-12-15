@@ -22,6 +22,7 @@ import logging
 import os
 import shlex
 import subprocess
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -210,3 +211,95 @@ def describe_sleep(cfg: SleepConfig | None) -> str:
     if cfg.method == "webhook":
         return "webhook"
     return f"Home Assistant {cfg.call}"
+
+
+# --------------------------------------------------------------------------- #
+# Home Assistant reads (PR 4: energy, presence, calendar, busy checks)
+# --------------------------------------------------------------------------- #
+def ha_get(ha: HAConfig, path: str, timeout: float = 8) -> Any:
+    if not ha.enabled:
+        raise PowerError("Home Assistant is not configured (homeassistant.url and token)")
+    req = urllib.request.Request(f"{ha.url}{path}", headers={"Authorization": f"Bearer {ha.token}"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - user-configured URL
+        return json.loads(resp.read(2_000_000) or b"null")
+
+
+def ha_state(ha: HAConfig, entity_id: str) -> dict:
+    return ha_get(ha, f"/api/states/{urllib.parse.quote(entity_id)}") or {}
+
+
+def ha_number(ha: HAConfig, entity_id: str) -> float | None:
+    """Numeric state of a sensor, converted to the base unit (W, not kW)."""
+    st = ha_state(ha, entity_id)
+    try:
+        value = float(st.get("state"))
+    except (TypeError, ValueError):
+        return None
+    unit = str((st.get("attributes") or {}).get("unit_of_measurement") or "").strip()
+    return value * 1000 if unit.lower() == "kw" else value
+
+
+def ha_calendar(ha: HAConfig, entity_id: str, start: float, end: float) -> list[dict]:
+    from datetime import datetime, timezone
+
+    def iso(ts: float) -> str:
+        return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    q = urllib.parse.urlencode({"start": iso(start), "end": iso(end)})
+    events = ha_get(ha, f"/api/calendars/{urllib.parse.quote(entity_id)}?{q}") or []
+    out = []
+    for ev in events:
+        s, e = ev.get("start") or {}, ev.get("end") or {}
+        try:
+            st = _parse_ha_time(s.get("dateTime") or s.get("date"))
+            en = _parse_ha_time(e.get("dateTime") or e.get("date"))
+        except ValueError:
+            continue
+        out.append({"summary": str(ev.get("summary") or ""), "start": st, "end": en,
+                    "uid": str(ev.get("uid") or f"{ev.get('summary')}@{st}")})
+    return out
+
+
+def _parse_ha_time(value: Any) -> float:
+    from datetime import datetime
+    if not value:
+        raise ValueError("no time")
+    text = str(value)
+    if len(text) == 10:  # all-day event: local midnight
+        dt = datetime.strptime(text, "%Y-%m-%d")
+        return dt.timestamp()
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+# --------------------------------------------------------------------------- #
+# Relay: let a wake-on-demand in the server's network send the packet
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class RelayConfig:
+    url: str
+    token: str = ""
+
+
+def parse_relay(raw: Any, where: str) -> RelayConfig | None:
+    if not raw:
+        return None
+    if isinstance(raw, str):
+        raw = {"url": raw}
+    if not isinstance(raw, dict):
+        raise PowerError(f"{where} must be a mapping with url and token")
+    url = str(raw.get("url") or "").strip().rstrip("/")
+    if not url:
+        return None
+    if not url.startswith(("http://", "https://")):
+        raise PowerError(f"{where}.url must start with http:// or https://")
+    return RelayConfig(url, str(raw.get("token") or ""))
+
+
+def relay_wake(relay: RelayConfig, mac: str, broadcast: str, port: int, packets: int) -> None:
+    body = json.dumps({"mac": mac, "broadcast": broadcast, "port": port, "packets": packets}).encode()
+    headers = {"Content-Type": "application/json"}
+    if relay.token:
+        headers["X-Wake-Token"] = relay.token
+    req = urllib.request.Request(f"{relay.url}/relay/wake", data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=8) as resp:  # noqa: S310 - user-configured URL
+        resp.read(256)

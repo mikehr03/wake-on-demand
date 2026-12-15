@@ -177,3 +177,14 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 }
 @media (display-mode: standalone) { header { padding-top: max(10px, env(safe-area-inset-top)); } }
 #clearKind { width: auto; }
+/* PR4 */
+.role-user .admin-only { display: none !important; }
+.notice:not(.warn):not(.ok) { border-color: var(--border); }
+a.button-like { text-decoration: none; }
+.logs.diff { height: auto; max-height: 420px; margin-top: 12px; }
+.logs .add { color: #6fd39b; } .logs .del { color: #ff8a9b; } .logs .hunk { color: #8fb0ff; }
+.busy-table td { vertical-align: top; }
+.busy-table select { max-width: 260px; }
+.busy-fields input:not([type=checkbox]) { width: 100%; }
+details.pr4 { margin: 12px 0 4px; }
+details.pr4 > summary { font-weight: 600; cursor: pointer; }

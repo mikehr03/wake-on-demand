@@ -39,9 +39,9 @@
       <nav>
         <button data-tab="overview" class="active">Overview</button>
         <button data-tab="stats">Statistics</button>
-        <button data-tab="history">History</button>
-        <button data-tab="logs">Logs</button>
-        <button data-tab="settings">Settings</button>
+        <button data-tab="history" class="admin-only">History</button>
+        <button data-tab="logs" class="admin-only">Logs</button>
+        <button data-tab="settings" class="admin-only">Settings</button>
       </nav>
       <div class="prefs">
         <select class="lang-select" aria-label="Language"><option value="en">English</option><option value="de">Deutsch</option></select>
@@ -56,9 +56,11 @@
         <div id="notices" data-dyn></div>
         <div id="stats" data-dyn class="stats"></div>
         <div id="servers" data-dyn class="servers"></div>
-        <h2>Top wake triggers <span class="muted">(last 7 days)</span></h2>
-        <p class="muted small">Requests that woke a server. Background polling from apps shows up here – ignore it with one click.</p>
-        <table class="table" id="triggers" data-dyn></table>
+        <div class="admin-only">
+          <h2>Top wake triggers <span class="muted">(last 7 days)</span></h2>
+          <p class="muted small">Requests that woke a server. Background polling from apps shows up here – ignore it with one click.</p>
+          <table class="table" id="triggers" data-dyn></table>
+        </div>
       </section>
 
       <section id="tab-stats" class="hidden">
@@ -70,8 +72,20 @@
           </div>
           <label class="check"><input type="checkbox" id="statsTable"> Show as table</label>
         </div>
+        <div id="energyTiles" data-dyn class="stats"></div>
         <div id="charts" data-dyn class="charts"></div>
-        <div class="card">
+        <div class="card admin-only">
+          <h3>Export</h3>
+          <p class="muted small">CSV for Excel, LibreOffice or your own analysis. Daily values are kept even after the detailed events are deleted.</p>
+          <div class="row-wrap">
+            <a class="button-like ghost" href="api/export/daily.csv" download>Daily summary (CSV)</a>
+            <a class="button-like ghost" id="exportEvents" href="api/export/events.csv?days=90" download>All events, 90 days (CSV)</a>
+            <a class="button-like ghost" href="api/export/events.csv?days=3660" download>All events (CSV)</a>
+            <button type="button" id="reportPreview" class="ghost">Show weekly report</button>
+          </div>
+          <pre id="reportText" data-dyn class="logs hidden" style="height:auto;max-height:260px"></pre>
+        </div>
+        <div class="card admin-only">
           <h3>History storage</h3>
           <div id="storageInfo" data-dyn class="small"></div>
           <p class="muted small">Retention (days and maximum size) is set under Settings → History storage.</p>
@@ -160,6 +174,8 @@
               <label class="check"><input type="checkbox" data-n="on_sleep"> Server sent to sleep</label>
               <label class="check"><input type="checkbox" data-n="on_sleep_failed"> Sleep failed</label>
               <label class="check"><input type="checkbox" data-n="on_awake_long"> Server is not sleeping</label>
+              <label class="check"><input type="checkbox" data-n="on_slow_boot"> Boot took unusually long</label>
+              <label class="check"><input type="checkbox" data-n="on_report"> Weekly / monthly report</label>
               <label class="inline">Language
                 <select id="notifyLang"><option value="en">English</option><option value="de">Deutsch</option></select>
               </label>
@@ -209,6 +225,37 @@
           </div>
 
           <div class="card">
+            <h3>Energy, reports &amp; warnings</h3>
+            <p class="muted small">With a Home Assistant power sensor per server (Settings of the server → Energy &amp; automation) the dashboard shows kWh, costs and how much sleeping saved compared with running all the time.</p>
+            <div class="grid4">
+              <label>Price per kWh<input id="energyPrice" type="number" min="0" step="0.01" placeholder="0.35"></label>
+              <label>Currency<input id="energyCurrency" placeholder="€"></label>
+              <label>Warn when a boot takes (× usual)<input id="bootFactor" type="number" min="0" step="0.1" placeholder="0 = off, e.g. 2"></label>
+            </div>
+            <div class="grid4">
+              <label class="check top"><input type="checkbox" id="repWeekly"> Weekly report</label>
+              <label class="check top"><input type="checkbox" id="repMonthly"> Monthly report (on the 1st)</label>
+              <label>Weekday<select id="repWeekday">
+                <option value="mon">Mon</option><option value="tue">Tue</option><option value="wed">Wed</option><option value="thu">Thu</option>
+                <option value="fri">Fri</option><option value="sat">Sat</option><option value="sun">Sun</option></select></label>
+              <label>Time<input id="repTime" placeholder="08:00"></label>
+            </div>
+            <p class="muted small">Reports go to the notification targets above (tick "Weekly / monthly report"): wakes, awake hours, boot time, energy and who woke the servers most.</p>
+          </div>
+
+          <div class="card">
+            <h3>Presence</h3>
+            <p class="muted small">Optional, via Home Assistant. When nobody is home, auto-sleep uses the shorter idle time. When the first person comes home, the listed servers wake up.</p>
+            <div class="grid2">
+              <label>Persons / trackers (one per line)<textarea id="presEntities" rows="3" spellcheck="false" placeholder="person.mike&#10;person.anna"></textarea></label>
+              <div>
+                <label>Idle time while nobody is home (min)<input id="presAway" type="number" min="0" placeholder="0 = same as usual"></label>
+                <label>Wake on arrival (server keys)<input id="presArrive" placeholder="big"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
             <h3>History storage</h3>
             <p class="muted small">How long wakes, sleeps and statistics are kept. Oldest entries are deleted first; background polling and on/off records go before wakes. 0 = no limit.</p>
             <div class="grid4">
@@ -229,6 +276,12 @@
           <div class="card">
             <p class="muted small">The config file as it is on disk, comments included. Saving validates it first. The API token is masked.</p>
             <textarea id="yamlText" rows="28" spellcheck="false"></textarea>
+          </div>
+          <div class="card">
+            <h3>Earlier versions</h3>
+            <p class="muted small">Every save from the dashboard keeps the previous file (the last 50). Compare a version with the current file or restore it.</p>
+            <table class="table" id="versions" data-dyn></table>
+            <pre id="versionDiff" data-dyn class="logs diff hidden"></pre>
           </div>
           <div class="savebar">
             <button type="button" id="exportYaml" class="ghost">Export</button>
@@ -315,6 +368,30 @@
           <label>Wake cooldown (s)<input data-f="wake_cooldown" type="number" min="0"></label>
           <label>"Is up" cache (s)<input data-f="reachable_cache_seconds" type="number" step="0.5" min="0"></label>
         </div>
+      </details>
+      <details class="pr4">
+        <summary>Energy &amp; automation</summary>
+        <div class="grid4">
+          <label>Power sensor (Home Assistant)<input data-f="power_sensor" placeholder="sensor.big_power"></label>
+          <label>Counts as awake above (W)<input data-f="awake_above_watts" type="number" min="0" step="1" placeholder="0 = off, e.g. 25"></label>
+          <label>Wake relay URL<input data-f="wake_relay.url" placeholder="http://10.0.20.5:8080"></label>
+          <label>Relay token<input data-f="wake_relay.token" type="password" autocomplete="off"></label>
+        </div>
+        <p class="muted small">Power sensor: energy, costs and savings in the statistics; with a threshold the server also counts as awake while it boots. Wake relay: another wake-on-demand in the server's network sends the magic packet (for servers in a different VLAN; needs its API token).</p>
+        <div class="grid4">
+          <label>Calendar (Home Assistant)<input data-f="calendar.entity_id" placeholder="calendar.movie_night"></label>
+          <label>Wake before (min)<input data-f="calendar.before_minutes" type="number" min="0" placeholder="10"></label>
+          <label>Only events containing<input data-f="calendar.match" placeholder="Jellyfin"></label>
+          <label>Backup windows (one per line)<textarea data-f="backup_windows" rows="2" spellcheck="false" placeholder="sun 03:00-05:00"></textarea></label>
+        </div>
+        <p class="muted small">Calendar: wakes the server before each event and keeps it awake until the event ends. Backup window: wakes at the start, never sleeps during the window, and goes back to sleep afterwards if nobody used it.</p>
+        <h4>Busy checks before sleeping</h4>
+        <p class="muted small">Auto-sleep asks these first. If one says busy (or fails), it tries again in 5 minutes.</p>
+        <table class="table busy-table">
+          <thead><tr><th>Type</th><th>Settings</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button type="button" class="ghost add-busy">+ Add busy check</button>
       </details>
       <h4>Services</h4>
       <table class="table services-table">
