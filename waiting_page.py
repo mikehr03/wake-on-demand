@@ -59,10 +59,17 @@ def pick_language(headers: Mapping[str, str]) -> str:
     return "en"
 
 
-def _fmt_quiet(hours: tuple[int, int] | None) -> str:
-    if not hours:
+def _fmt_quiet(windows: Any) -> str:
+    """The window(s) active right now, e.g. 'mon-fri 22:00–06:00'."""
+    if not windows:
         return ""
-    return "–".join(f"{m // 60:02d}:{m % 60:02d}" for m in hours)
+    now = time.localtime()
+    active = [w for w in windows if w.contains(now)] or list(windows)
+    out = []
+    for w in active:
+        days, _, span = str(w).rpartition(" ")
+        out.append(f"{days} {span.replace('-', '–')}".strip())
+    return ", ".join(out)
 
 
 def render_waiting_page(headers: Mapping[str, str], svc: Any, server: Any, *,

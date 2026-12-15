@@ -6,6 +6,13 @@
   <title>wake-on-demand</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%2322a06b'/></svg>">
   <link rel="stylesheet" href="assets/style.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Wake">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     try { const t = localStorage.getItem("wod-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (_) {}
   </script>
@@ -21,6 +28,7 @@
       <p class="muted" id="loginHint" data-dyn>Sign in to the dashboard.</p>
       <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
       <button type="submit" class="primary">Sign in</button>
+      <a id="ssoRetry" class="hidden muted small" href="./" data-i18n>Signed in through SSO? Reload</a>
       <p class="error" id="loginError" data-dyn></p>
     </form>
   </div>
@@ -30,6 +38,7 @@
       <div class="brand"><span class="dot"></span> wake-on-demand</div>
       <nav>
         <button data-tab="overview" class="active">Overview</button>
+        <button data-tab="stats">Statistics</button>
         <button data-tab="history">History</button>
         <button data-tab="logs">Logs</button>
         <button data-tab="settings">Settings</button>
@@ -38,6 +47,7 @@
         <select class="lang-select" aria-label="Language"><option value="en">English</option><option value="de">Deutsch</option></select>
         <select class="theme-select" aria-label="Theme"><option value="auto" data-i18n>Auto</option><option value="light" data-i18n>Light</option><option value="dark" data-i18n>Dark</option></select>
       </div>
+      <span id="ssoUser" class="muted small" data-dyn></span>
       <button id="logout" class="ghost" data-i18n>Sign out</button>
     </header>
 
@@ -51,6 +61,33 @@
         <table class="table" id="triggers" data-dyn></table>
       </section>
 
+      <section id="tab-stats" class="hidden">
+        <div class="toolbar">
+          <div class="segmented" id="statsRange">
+            <button type="button" data-days="7">7 days</button>
+            <button type="button" data-days="30" class="active">30 days</button>
+            <button type="button" data-days="90">90 days</button>
+          </div>
+          <label class="check"><input type="checkbox" id="statsTable"> Show as table</label>
+        </div>
+        <div id="charts" data-dyn class="charts"></div>
+        <div class="card">
+          <h3>History storage</h3>
+          <div id="storageInfo" data-dyn class="small"></div>
+          <p class="muted small">Retention (days and maximum size) is set under Settings → History storage.</p>
+          <div class="row-wrap">
+            <select id="clearKind">
+              <option value="">Everything</option>
+              <option value="suppressed">Suppressed requests</option>
+              <option value="power">Power on/off records</option>
+              <option value="rejected">Rejected hosts</option>
+              <option value="wake">Wakes</option>
+            </select>
+            <button type="button" id="clearHistory" class="ghost danger">Delete</button>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-history" class="hidden">
         <div class="toolbar">
           <select id="histKind">
@@ -59,6 +96,9 @@
             <option value="suppressed">Suppressed</option>
             <option value="rejected">Rejected hosts</option>
             <option value="config">Config changes</option>
+            <option value="sleep">Sleep</option>
+            <option value="power">Power on/off</option>
+            <option value="warning">Warnings</option>
           </select>
           <select id="histService"><option value="">All services</option></select>
           <button id="histRefresh" class="ghost">Refresh</button>
@@ -117,6 +157,9 @@
               <label class="check"><input type="checkbox" data-n="on_ready"> Server is up</label>
               <label class="check"><input type="checkbox" data-n="on_timeout"> Server did not wake</label>
               <label class="check"><input type="checkbox" data-n="on_rejected"> Unknown host</label>
+              <label class="check"><input type="checkbox" data-n="on_sleep"> Server sent to sleep</label>
+              <label class="check"><input type="checkbox" data-n="on_sleep_failed"> Sleep failed</label>
+              <label class="check"><input type="checkbox" data-n="on_awake_long"> Server is not sleeping</label>
               <label class="inline">Language
                 <select id="notifyLang"><option value="en">English</option><option value="de">Deutsch</option></select>
               </label>
@@ -130,6 +173,47 @@
               <button type="button" id="addTarget" class="ghost">+ Add target</button>
               <button type="button" id="testNotify" class="ghost">Send test notification</button>
               <span id="notifyResult" class="small" data-dyn></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Home Assistant</h3>
+            <p class="muted small">Optional. Lets Home Assistant wake a server (e.g. through its Wake-on-LAN switch or a smart plug) or put it to sleep (a script or shell command). Create a long-lived access token in your Home Assistant profile.</p>
+            <div class="grid2">
+              <label>URL<input id="haUrl" placeholder="http://homeassistant.local:8123"></label>
+              <label>Access token<input id="haToken" type="password" autocomplete="off"></label>
+            </div>
+            <div class="row-wrap">
+              <button type="button" id="testHa" class="ghost">Test connection</button>
+              <span id="haResult" class="small" data-dyn></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Home Assistant via MQTT</h3>
+            <p class="muted small">Optional. Every server appears in Home Assistant as a device: awake/asleep, last wake, boot time, idle time, next scheduled wake, buttons for wake and sleep, switches for auto-sleep, scheduled wake and quiet hours, a keep-awake number and an event entity for automations. Needs an MQTT broker (e.g. the Mosquitto add-on) and the MQTT integration.</p>
+            <label class="check"><input type="checkbox" id="mqttEnabled"> Connect to MQTT</label>
+            <div class="grid4">
+              <label>Broker host<input id="mqttHost" placeholder="192.168.7.20"></label>
+              <label>Port<input id="mqttPort" type="number" min="1" max="65535" placeholder="1883"></label>
+              <label>User<input id="mqttUser" autocomplete="off"></label>
+              <label>Password<input id="mqttPassword" type="password" autocomplete="off"></label>
+              <label>Discovery prefix<input id="mqttPrefix" placeholder="homeassistant"></label>
+              <label>Base topic<input id="mqttBase" placeholder="wake-on-demand"></label>
+              <label class="check top"><input type="checkbox" id="mqttTls"> TLS</label>
+            </div>
+            <div class="row-wrap">
+              <button type="button" id="testMqtt" class="ghost">Test connection</button>
+              <span id="mqttResult" class="small" data-dyn></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>History storage</h3>
+            <p class="muted small">How long wakes, sleeps and statistics are kept. Oldest entries are deleted first; background polling and on/off records go before wakes. 0 = no limit.</p>
+            <div class="grid4">
+              <label>Keep for (days)<input id="histDays" type="number" min="0" step="1" placeholder="90"></label>
+              <label>Maximum size (MB)<input id="histSize" type="number" min="0" step="1" placeholder="0"></label>
             </div>
           </div>
 
@@ -174,9 +258,50 @@
         <label>MAC address<input data-f="mac" required placeholder="AA:BB:CC:DD:EE:FF"></label>
         <label>IP address<input data-f="ip" required placeholder="192.168.1.50"></label>
       </div>
+      <div class="grid2">
+        <label>Quiet hours (one per line)<textarea data-f="quiet_hours" rows="3" spellcheck="false" placeholder="mon-fri 23:00-06:00&#10;sat,sun 01:00-09:00"></textarea></label>
+        <label>Scheduled wake (one per line)<textarea data-f="wake_schedule" rows="3" spellcheck="false" placeholder="mon-fri 18:00&#10;sat,sun 10:00"></textarea></label>
+      </div>
+      <p class="muted small">Quiet hours: no automatic wakes in these windows; "Wake now" still works. Days are optional, e.g. mon-fri, sat,sun, weekdays, weekend (German works too: werktags, mo-fr). A window past midnight belongs to the day it starts. Times are server time (TZ).</p>
+      <h4>Sleep &amp; power</h4>
       <div class="grid4">
-        <label>Quiet hours<input data-f="quiet_hours" placeholder="01:00-07:00" pattern="\s*\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\s*"></label>
-        <p class="muted small span3">No automatic wakes in this time window (server time). "Wake now" in the dashboard still works.</p>
+        <label>Put to sleep via
+          <select data-f="sleep.method">
+            <option value="">– not configured –</option>
+            <option value="ssh">SSH command</option>
+            <option value="webhook">Webhook</option>
+            <option value="homeassistant">Home Assistant</option>
+          </select>
+        </label>
+        <label>Auto-sleep after idle (min)<input data-f="auto_sleep.idle_minutes" type="number" min="0" placeholder="0 = off"></label>
+        <label>Warn when awake longer than (h)<input data-f="awake_warning_hours" type="number" min="0" step="0.5" placeholder="0 = off"></label>
+        <label>Depends on (server keys)<input data-f="depends_on" placeholder="nas"></label>
+      </div>
+      <div class="grid4 sleep-opts" data-for="ssh">
+        <label>SSH user<input data-f="sleep.user" placeholder="root"></label>
+        <label>SSH port<input data-f="sleep.port" type="number" min="1" max="65535" placeholder="22"></label>
+        <label>Private key (path in container)<input data-f="sleep.key" placeholder="/config/id_ed25519"></label>
+        <label>Command<input data-f="sleep.command" placeholder="systemctl suspend"></label>
+      </div>
+      <div class="grid2 sleep-opts" data-for="webhook">
+        <label>Webhook URL<input data-f="sleep.url" placeholder="http://192.168.7.10:9000/sleep"></label>
+        <label>Bearer token (optional)<input data-f="sleep.token" autocomplete="off"></label>
+      </div>
+      <div class="grid2 sleep-opts" data-for="homeassistant">
+        <label>Home Assistant service<input data-f="sleep.service" placeholder="script.turn_on"></label>
+        <label>Entity<input data-f="sleep.entity_id" placeholder="script.big_sleep"></label>
+      </div>
+      <p class="muted small">Auto-sleep counts only requests through the proxy (ignore rules don't count), and never sleeps a server while one that depends on it is awake. "Depends on": these servers are woken first, e.g. a NAS the media server needs.</p>
+      <div class="grid4">
+        <label>Wake via
+          <select data-f="wake_method">
+            <option value="wol">Wake-on-LAN</option>
+            <option value="homeassistant">Home Assistant</option>
+            <option value="both">Both</option>
+          </select>
+        </label>
+        <label class="ha-wake">Home Assistant service<input data-f="ha_wake.service" placeholder="switch.turn_on"></label>
+        <label class="ha-wake span2">Entity<input data-f="ha_wake.entity_id" placeholder="switch.big_wake_on_lan"></label>
       </div>
       <details>
         <summary>Advanced</summary>
@@ -193,13 +318,14 @@
       </details>
       <h4>Services</h4>
       <table class="table services-table">
-        <thead><tr><th>Key</th><th>Name</th><th>Port</th><th>Hostnames (comma separated)</th><th></th></tr></thead>
+        <thead><tr><th>Key</th><th>Name</th><th>Port</th><th>Hostnames (comma separated)</th><th title="Optional HTTP path that must answer before the service counts as up, e.g. /health for Jellyfin">Health check</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
       <button type="button" class="ghost add-service">+ Add service</button>
     </div>
   </template>
 
+  <script src="assets/charts.js"></script>
   <script src="assets/app.js"></script>
 </body>
 </html>

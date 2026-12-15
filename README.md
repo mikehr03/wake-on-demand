@@ -32,6 +32,8 @@ terminal for day-to-day use.
 | ![Dashboard overview](docs/screenshots/overview.png) | ![Dashboard overview in dark mode, German](docs/screenshots/overview-dark-de.png) |
 | **Settings** | **Waiting page** |
 | ![Settings editor](docs/screenshots/settings.png) | ![Waiting page shown while the server boots](docs/screenshots/waiting-page.png) |
+| **Statistics** | **Sleep, schedule & power settings** |
+| ![Statistics with wakes per day, awake hours, boot times and a weekday/hour heatmap](docs/screenshots/statistics.png) | ![Server settings with quiet hours, scheduled wake, auto-sleep and dependencies](docs/screenshots/settings-power.png) |
 
 > **Using Zoraxy?** There is also a native plugin:
 > **[zoraxy-wake-on-demand](https://github.com/mikehr03/zoraxy-wake-on-demand)** – no extra
@@ -65,8 +67,19 @@ live anywhere, it only needs to reach wake-on-demand over HTTP.
   English/German, light/dark/auto theme
 - **Waiting page** for browsers while the server boots, **quiet hours**, **notifications**
   (ntfy, Gotify, Discord, webhook) and **Prometheus metrics**
+- **Puts servers back to sleep** (optional) – after a configurable idle time, via SSH,
+  a webhook or Home Assistant; "keep awake" button for movie night
+- **Scheduled wakes** (e.g. weekdays 18:00), **flexible quiet hours** (weekdays/weekend,
+  several windows), **server dependencies** (wake the NAS before the media server)
+- **HTTP health checks** – a service only counts as up when e.g. `/health` answers, so no
+  more short 502s while Jellyfin is still starting
+- **Home Assistant** – full MQTT discovery (sensors, buttons, switches, events), and Home
+  Assistant as wake/sleep backend (smart plug, WoL switch, scripts)
+- **Statistics** – wakes per day, awake hours, boot times, when wakes happen; retention by
+  days and size; **"not sleeping" warning**
+- **Installable as an app** on phones (PWA), **SSO login** through Authelia or Authentik
 - Optional token for the manual `/check/<service>` and `/status` endpoints
-- Three dependencies, Docker image runs as non-root
+- Docker image runs as non-root
 
 ## Quick start (Docker)
 
@@ -91,12 +104,17 @@ docker run -d --name wake-on-demand --network host --restart unless-stopped \
   ghcr.io/mikehr03/wake-on-demand:1
 ```
 
-Image tags: `1` (latest 1.x, recommended), `1.1`, `1.1.0`, `latest`.
+Image tags: `1` (latest 1.x, recommended), `1.2`, `1.2.0`, `latest`.
 
 `--network host` is required so the broadcast reaches your LAN. The forward-auth API listens
 on port `8080`, the dashboard on port `8081`.
 
 To build it yourself instead: `git clone` this repo and use `build: .` in the compose file.
+
+### Upgrading from 1.1
+
+1.2 is a drop-in update: nothing changes until you turn on the new options. New in the
+image: `openssh-client` (for "sleep via SSH") and `paho-mqtt`.
 
 ### Upgrading from 1.0
 
@@ -144,8 +162,9 @@ light, dark and automatic theme; both are switchable in the header and remembere
   that poll in the background show up there; one click adds their path or User-Agent to the
   ignore rules.
 - **History** – wakes (with host, path, User-Agent, client and which proxy asked),
-  suppressed requests, unknown hosts and config changes. Stored in SQLite under `/data`
-  (90 days).
+  suppressed requests, unknown hosts, sleeps, on/off records and config changes. Stored in
+  SQLite under `/data` (90 days by default, adjustable).
+- **Statistics** – charts for wakes, awake time and boot times (see below).
 - **Logs** – live log view with filter, instead of `docker logs -f`.
 - **Settings** – servers, services, hostnames, timeouts and ignore rules as a form. Saving
   validates the config, writes `config.yaml` (previous version kept as `config.yaml.bak`)
@@ -161,7 +180,8 @@ light, dark and automatic theme; both are switchable in the header and remembere
   Traefik, Caddy and nginx `auth_request` with an error page do). Turn it off with
   `forward_auth.waiting_page: false`.
 - **Quiet hours** – `quiet_hours: "01:00-07:00"` per server: no automatic wakes in that
-  window (container time, set `TZ`), "Wake now" still works.
+  window (container time, set `TZ`), "Wake now" still works. Since 1.2 several windows and
+  days are possible, see below.
 - **Notifications** – ntfy, Gotify, Discord or any JSON webhook (e.g. Home Assistant) on
   wake started / server up / timeout / unknown host, with a test button.
 - **Proxy names** – `proxies: {"10.0.20.2": "DMZ Zoraxy"}` so the history shows which proxy
@@ -171,6 +191,79 @@ light, dark and automatic theme; both are switchable in the header and remembere
 - **YAML view** – edit the file directly (comments are kept), export and import it.
 - **Prometheus** – `GET /metrics` on the API port (token-protected like `/status`, also as
   `Authorization: Bearer <token>`).
+
+### Sleep, schedules and Home Assistant (1.2)
+
+Everything in this section is **off until you configure it** for a server.
+
+- **Flexible quiet hours** – one window per line, with optional days:
+  `mon-fri 23:00-06:00`, `sat,sun 01:00-09:00`, `weekdays`, `weekend` (German day names
+  work too: `werktags 22:00-06:00`, `mo-fr`). A window that runs past midnight belongs to
+  the day it starts on. A single `"01:00-07:00"` keeps working.
+- **HTTP health check** – `health_path: /health` on a service: it only counts as up when
+  that path answers with a status below 400 (Jellyfin answers 503 while it starts – that is
+  where the short 502 errors came from). `health_https: true` for HTTPS ports
+  (certificates are not checked).
+- **Put to sleep** – `sleep:` per server, one of
+  - `method: ssh` – runs `command` (default `systemctl suspend`) as `user` on the server.
+    Mount a private key into the container (e.g. `./id_ed25519:/config/id_ed25519:ro`) and
+    put its public key into the server's `authorized_keys`, ideally restricted to that one
+    command. Host keys are remembered in `/data/known_hosts`.
+  - `method: webhook` – POSTs `{"action": "sleep"}` to `url` (optional bearer `token`).
+  - `method: homeassistant` – calls a Home Assistant service, e.g.
+    `service: script.turn_on`, `entity_id: script.big_sleep`.
+- **Auto-sleep** – `auto_sleep: {idle_minutes: 60}` puts the server to sleep after that long
+  without a request through the proxy. Requests matching the ignore rules don't count, so
+  background polling doesn't keep it awake. Never while requests are waiting, while "keep
+  awake" is on, or while a server that depends on it is awake. Only traffic through the
+  proxy is seen – a LAN client talking to the server directly (SMB, SSH) is not.
+- **Keep awake** – button in the overview (1/3/8 hours or until switched off), also in Home
+  Assistant.
+- **Scheduled wake** – `wake_schedule: ["mon-fri 18:00", "sat,sun 10:00"]`. The server then
+  gets the full idle time before auto-sleep may act.
+- **"Not sleeping" warning** – `awake_warning_hours: 6` sends a notification (and shows a
+  badge) when a server has been up longer than that, at most once per period.
+- **Dependencies** – `depends_on: [nas]` wakes the NAS first and waits until it answers;
+  auto-sleep leaves the NAS on while the media server is up.
+- **Home Assistant as wake backend** – `wake_method: homeassistant` (or `both`) with
+  `ha_wake: {service: switch.turn_on, entity_id: switch.big_wol}` – e.g. a smart plug for
+  machines without Wake-on-LAN. Needs `homeassistant: {url, token}` (token: a long-lived
+  access token from your HA profile; or the `HASS_TOKEN` variable).
+- **Home Assistant via MQTT** – `mqtt: {host: 192.168.1.20, username: …, password: …}` (or
+  `MQTT_PASSWORD`). With MQTT discovery every server appears as a device with: awake,
+  waking, quiet hours active, status, last wake, last wake trigger, awake since, idle for,
+  auto-sleep in, last/average boot time, wakes 24 h/7 days, next scheduled wake, kept awake
+  until; buttons **Wake** and **Sleep**; switches **Auto-sleep**, **Scheduled wake**,
+  **Quiet hours**; number **Keep awake (hours)**; an **event** entity
+  (`wake`, `ready`, `timeout`, `sleep`, `sleep_failed`, `awake_long`, `power_up`,
+  `power_down`) for automations; and a "reachable" sensor per service. A hub device shows
+  totals. Topics are listed in [`mqtt_ha.py`](mqtt_ha.py).
+- **Statistics tab** – wakes per day, awake hours per day and server, boot time per wake,
+  a weekday × hour heatmap, wake triggers and suppressed polling; each chart also as a
+  table. **History storage**: `history: {retention_days: 90, max_size_mb: 50}`; when the
+  size limit is hit, background polling and on/off records are deleted before wakes.
+- **Install as an app** – open the dashboard on your phone and "Add to Home Screen".
+  Browsers only offer this over HTTPS (or `localhost`), so put the dashboard behind your
+  internal reverse proxy with a certificate.
+
+### Login through Authelia or Authentik (optional)
+
+Put the dashboard behind your reverse proxy with Authelia/Authentik forward-auth and let
+wake-on-demand trust the user header the proxy sets:
+
+```yaml
+    environment:
+      - DASHBOARD_AUTH_HEADER=Remote-User          # Authentik: X-authentik-username
+      - DASHBOARD_TRUSTED_PROXIES=192.168.7.67     # the proxy's IP or network – required
+      # - DASHBOARD_ALLOWED_GROUPS=admins          # optional (Remote-Groups / X-authentik-groups)
+      # - DASHBOARD_GROUPS_HEADER=Remote-Groups
+      # - DASHBOARD_ALLOWED_USERS=mike
+      # - DASHBOARD_LOGOUT_URL=https://auth.example.com/logout
+```
+
+The header is only trusted from `DASHBOARD_TRUSTED_PROXIES`; without that list SSO stays off.
+`DASHBOARD_PASSWORD` can stay set as a fallback for direct LAN access, or be removed so the
+dashboard only works through SSO.
 
 **Keep the dashboard internal.** Forward-auth (`8080`) and dashboard (`8081`) listen on
 separate ports, and each port only answers its own paths. If your reverse proxy sits in a
@@ -220,6 +313,9 @@ be in the same network/VLAN as wake-on-demand (or reachable by your broadcast ad
 | `/health` | Liveness of wake-on-demand itself, never wakes anything |
 | `/metrics` | Prometheus metrics (token) |
 
+Home Assistant can also use `/check/<service>` and the MQTT topics; the dashboard API is for
+the dashboard only.
+
 Token: `X-Wake-Token: <token>` header or `?token=<token>`, set via `WAKE_API_TOKEN`.
 
 ## Configuration
@@ -238,7 +334,11 @@ save in the dashboard it is rewritten in the `servers:` layout.
 | `WAKE_API_TOKEN` | – | Token for `/check` and `/status` |
 | `LOG_LEVEL` | `INFO` | `DEBUG` logs all proxy headers – handy when setting up a new proxy |
 | `PUID` / `PGID` | `10001` | User the container runs as |
-| `TZ` | `UTC` | Time zone for quiet hours, e.g. `Europe/Berlin` |
+| `TZ` | `UTC` | Time zone for quiet hours and schedules, e.g. `Europe/Berlin` |
+| `HASS_TOKEN` | – | Home Assistant long-lived access token (instead of `homeassistant.token`) |
+| `MQTT_PASSWORD` | – | MQTT password (instead of `mqtt.password`) |
+| `DASHBOARD_AUTH_HEADER` … | – | SSO through Authelia/Authentik, see above |
+| `WAKE_BACKGROUND` | `1` | `0` turns off the background loop (auto-sleep, schedules, MQTT) |
 
 ## Security notes
 

@@ -16,7 +16,34 @@ servers:
     check_interval: 1              # seconds between port checks while waiting
     wake_cooldown: 300             # no new wake packets within this window
     reachable_cache_seconds: 5     # cache "service is up" to avoid a TCP probe per request
-    # quiet_hours: "01:00-07:00"   # no automatic wakes in this window (container time, see TZ)
+    # Quiet hours: no automatic wakes in these windows (container time, see TZ).
+    # One window, or a list with optional days (mon-fri, sat,sun, weekdays, weekend, werktags …).
+    # quiet_hours:
+    #   - "mon-fri 23:00-06:00"    # past midnight: belongs to the day it starts on
+    #   - "sat,sun 01:00-09:00"
+
+    # --- Optional (1.2) – all off unless set ---------------------------------------
+    # wake_schedule: ["mon-fri 18:00", "sat,sun 10:00"]   # wake at these times
+    # awake_warning_hours: 6        # notify when the server has been up longer than this
+    # depends_on: [nas]             # wake these servers first, keep them up while this one is
+    # sleep:                        # how to put it to sleep (dashboard button, HA, auto-sleep)
+    #   method: ssh                 # ssh | webhook | homeassistant
+    #   user: root
+    #   port: 22
+    #   key: /config/id_ed25519     # private key mounted into the container
+    #   command: systemctl suspend
+    #   # method: webhook
+    #   # url: http://192.168.1.50:9000/sleep
+    #   # token: ""
+    #   # method: homeassistant
+    #   # service: script.turn_on
+    #   # entity_id: script.media_sleep
+    # auto_sleep:
+    #   idle_minutes: 60            # sleep after this long without a request through the proxy
+    # wake_method: wol              # wol | homeassistant | both
+    # ha_wake:                      # used with wake_method homeassistant/both
+    #   service: switch.turn_on
+    #   entity_id: switch.media_server_plug
 
     services:                      # service keys must be unique across all servers
       jellyfin:
@@ -24,6 +51,8 @@ servers:
         port: 8096
         hosts:                     # public hostnames the proxy sends for this service
           - jellyfin.example.com
+        health_path: /health       # optional: up only when this answers < 400 (avoids 502 while starting)
+        # health_https: true       # if the port speaks HTTPS
 
   # A second server only needs mac, ip and its services – everything else has defaults.
   # gpu:
@@ -64,6 +93,30 @@ forward_auth:
 #     - type: ntfy       # ntfy | gotify | discord | webhook
 #       url: https://ntfy.sh/my-topic
 #       token: ""        # ntfy access token, Gotify app token or webhook bearer token
+
+# Optional: notification events added in 1.2 (defaults in brackets):
+#   on_sleep (false), on_sleep_failed (true), on_awake_long (true)
+
+# Optional: Home Assistant as wake/sleep backend (token also via HASS_TOKEN).
+# homeassistant:
+#   url: http://homeassistant.local:8123
+#   token: "long-lived access token"
+
+# Optional: Home Assistant integration through MQTT discovery (password also via MQTT_PASSWORD).
+# mqtt:
+#   enabled: true
+#   host: 192.168.1.20
+#   port: 1883
+#   username: wake
+#   password: ""
+#   tls: false
+#   discovery_prefix: homeassistant
+#   base_topic: wake-on-demand
+
+# Optional: how long the history and statistics are kept.
+# history:
+#   retention_days: 90           # 0 = forever
+#   max_size_mb: 50              # 0 = no size limit
 
 # Optional: protects /check/<service> and /status.
 # Can also be set via the WAKE_API_TOKEN environment variable (preferred).

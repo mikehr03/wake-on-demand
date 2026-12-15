@@ -13,10 +13,12 @@ live logs and lets you edit the configuration without touching a terminal.
 from __future__ import annotations
 
 import hmac
+import http.client
 import logging
 import os
 import re
 import socket
+import ssl
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -27,7 +29,9 @@ from typing import Any, Callable
 import yaml
 from flask import Flask, Response, jsonify, request
 
-from history import EventStore, LogBuffer
+import power
+import timeplan
+from history import EventStore, HistoryConfig, LogBuffer, parse_history
 from notify import Notifier, NotifyConfig, NotifyError, parse_notifications
 from waiting_page import is_browser_navigation, render_waiting_page
 
@@ -60,7 +64,6 @@ SERVER_DEFAULTS: dict[str, Any] = {
 }
 
 _KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
-_QUIET_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$")
 
 
 # --------------------------------------------------------------------------- #
@@ -84,15 +87,26 @@ class Server:
     check_interval: float = 1.0
     wake_cooldown: float = 300.0
     reachable_cache_seconds: float = 5.0
-    quiet_hours: tuple[int, int] | None = None   # minutes since midnight (start, end)
+    quiet_hours: tuple[timeplan.Window, ...] = ()
+    # PR3 options – all off unless configured
+    wake_method: str = "wol"                         # wol | homeassistant | both
+    ha_wake: power.HACall | None = None
+    sleep: power.SleepConfig | None = None
+    auto_sleep_minutes: float = 0.0                  # 0 = never put to sleep automatically
+    wake_schedule: tuple[timeplan.Point, ...] = ()
+    awake_warning_hours: float = 0.0                 # 0 = no warning
+    depends_on: tuple[str, ...] = ()
 
     def in_quiet_hours(self, now: time.struct_time | None = None) -> bool:
-        if not self.quiet_hours:
-            return False
-        now = now or time.localtime()
-        minute = now.tm_hour * 60 + now.tm_min
-        start, end = self.quiet_hours
-        return start <= minute < end if start < end else (minute >= start or minute < end)
+        return timeplan.in_any(self.quiet_hours, now)
+
+    @property
+    def uses_wol(self) -> bool:
+        return self.wake_method in ("wol", "both")
+
+    @property
+    def uses_ha_wake(self) -> bool:
+        return self.wake_method in ("homeassistant", "both") and self.ha_wake is not None
 
 
 @dataclass(frozen=True)
@@ -101,6 +115,8 @@ class Service:
     name: str
     port: int
     server: str
+    health_path: str = ""        # e.g. /health – service counts as up only when this answers < 400
+    health_https: bool = False
 
 
 @dataclass(frozen=True)
@@ -114,9 +130,18 @@ class Config:
     waiting_page: bool = True
     proxies: dict[str, str] = field(default_factory=dict)
     notifications: NotifyConfig = field(default_factory=NotifyConfig)
+    homeassistant: power.HAConfig = field(default_factory=power.HAConfig)
+    mqtt: Any = None             # mqtt_ha.MQTTConfig | None
+    history: HistoryConfig = field(default_factory=HistoryConfig)
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
+
+    def services_of(self, server_key: str) -> list[Service]:
+        return [s for s in self.services.values() if s.server == server_key]
+
+    def dependents_of(self, server_key: str) -> list[str]:
+        return [k for k, s in self.servers.items() if server_key in s.depends_on]
 
 
 def _normalize_mac(mac: str) -> str:
@@ -130,23 +155,15 @@ def _slug(value: str) -> str:
     return re.sub(r"[^a-z0-9_.-]+", "-", value.strip().lower()).strip("-") or "server"
 
 
-def parse_quiet_hours(value: Any, where: str) -> tuple[int, int] | None:
-    if value in (None, "", False):
-        return None
-    m = _QUIET_RE.match(str(value))
-    if not m:
-        raise ConfigError(f"{where}.quiet_hours must look like 01:00-07:00")
-    h1, m1, h2, m2 = (int(x) for x in m.groups())
-    if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59:
-        raise ConfigError(f"{where}.quiet_hours has an invalid time")
-    start, end = h1 * 60 + m1, h2 * 60 + m2
-    if start == end:
-        raise ConfigError(f"{where}.quiet_hours start and end are the same")
-    return start, end
+def parse_quiet_hours(value: Any, where: str) -> tuple[timeplan.Window, ...]:
+    try:
+        return timeplan.parse_windows(value, f"{where}.quiet_hours")
+    except timeplan.RuleError as err:
+        raise ConfigError(str(err)) from None
 
 
-def format_quiet_hours(hours: tuple[int, int] | None) -> str:
-    return "-".join(f"{m // 60:02d}:{m % 60:02d}" for m in hours) if hours else ""
+def format_quiet_hours(hours: tuple[timeplan.Window, ...]) -> str:
+    return "; ".join(str(w) for w in hours)
 
 
 def _num(raw: dict, key: str, kind: type, where: str) -> Any:
@@ -222,6 +239,7 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
             wake_cooldown=_num(s, "wake_cooldown", float, where),
             reachable_cache_seconds=_num(s, "reachable_cache_seconds", float, where),
             quiet_hours=parse_quiet_hours(s.get("quiet_hours"), where),
+            **_parse_server_options(s, where),
         )
         if not 0 < server.wake_port < 65536:
             raise ConfigError(f"{where}.wake_port out of range: {server.wake_port}")
@@ -244,12 +262,17 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
                 raise ConfigError(f"{vwhere}.port must be a number") from None
             if not 0 < port < 65536:
                 raise ConfigError(f"{vwhere}.port out of range: {port}")
-            services[vkey] = Service(vkey, str(v.get("name") or vkey), port, skey)
+            health = str(v.get("health_path") or "").strip()
+            if health and not health.startswith("/"):
+                raise ConfigError(f"{vwhere}.health_path must start with / (e.g. /health)")
+            services[vkey] = Service(vkey, str(v.get("name") or vkey), port, skey,
+                                     health_path=health, health_https=bool(v.get("health_https", False)))
             for host in v.get("hosts") or []:
                 add_host(host, vkey)
 
     if not services:
         raise ConfigError("At least one service is required.")
+    _check_dependencies(servers)
 
     for host, svc in (raw.get("host_service_map") or {}).items():
         svc = str(svc).strip().lower()
@@ -266,6 +289,24 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         notifications = parse_notifications(raw.get("notifications"))
     except NotifyError as err:
         raise ConfigError(str(err)) from None
+    try:
+        ha = power.parse_ha(raw.get("homeassistant"), os.environ.get("HASS_TOKEN"))
+    except power.PowerError as err:
+        raise ConfigError(str(err)) from None
+    for server in servers.values():
+        needs_ha = server.uses_ha_wake or (server.sleep and server.sleep.method == "homeassistant")
+        if needs_ha and not ha.enabled:
+            raise ConfigError(f"servers.{server.key} uses Home Assistant – set homeassistant.url and token "
+                              "(or the HASS_TOKEN environment variable)")
+    try:
+        history_cfg = parse_history(raw.get("history"))
+    except ValueError as err:
+        raise ConfigError(str(err)) from None
+    from mqtt_ha import MQTTError, parse_mqtt
+    try:
+        mqtt_cfg = parse_mqtt(raw.get("mqtt"), os.environ.get("MQTT_PASSWORD"))
+    except MQTTError as err:
+        raise ConfigError(str(err)) from None
     return Config(
         servers=servers,
         services=services,
@@ -278,7 +319,67 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         waiting_page=bool(fwd.get("waiting_page", True)),
         proxies={str(k).strip(): str(v).strip() for k, v in proxies.items() if str(k).strip()},
         notifications=notifications,
+        homeassistant=ha,
+        mqtt=mqtt_cfg,
+        history=history_cfg,
     )
+
+
+def _float_opt(raw: dict, key: str, where: str) -> float:
+    try:
+        value = float(raw.get(key) or 0)
+    except (TypeError, ValueError):
+        raise ConfigError(f"{where}.{key} must be a number") from None
+    if value < 0:
+        raise ConfigError(f"{where}.{key} must not be negative")
+    return value
+
+
+def _parse_server_options(s: dict, where: str) -> dict:
+    """The optional PR3 settings of one server."""
+    method = str(s.get("wake_method") or "wol").strip().lower()
+    if method not in power.WAKE_METHODS:
+        raise ConfigError(f"{where}.wake_method must be one of {', '.join(power.WAKE_METHODS)}")
+    try:
+        ha_wake = power.parse_ha_call(s.get("ha_wake"), f"{where}.ha_wake")
+        sleep = power.parse_sleep(s.get("sleep"), f"{where}.sleep")
+        schedule = timeplan.parse_points(s.get("wake_schedule"), f"{where}.wake_schedule")
+    except (power.PowerError, timeplan.RuleError) as err:
+        raise ConfigError(str(err)) from None
+    if method != "wol" and not ha_wake:
+        raise ConfigError(f"{where}.ha_wake.service is required for wake_method {method}")
+    auto = s.get("auto_sleep") or {}
+    if not isinstance(auto, dict):
+        raise ConfigError(f"{where}.auto_sleep must be a mapping (idle_minutes: 60)")
+    idle = _float_opt(auto, "idle_minutes", f"{where}.auto_sleep")
+    if idle and not sleep:
+        raise ConfigError(f"{where}.auto_sleep needs a sleep method ({where}.sleep)")
+    deps = s.get("depends_on") or []
+    if isinstance(deps, str):
+        deps = [d for d in re.split(r"[,\s]+", deps) if d]
+    return dict(
+        wake_method=method, ha_wake=ha_wake, sleep=sleep, auto_sleep_minutes=idle,
+        wake_schedule=schedule, awake_warning_hours=_float_opt(s, "awake_warning_hours", where),
+        depends_on=tuple(str(d).strip().lower() for d in deps if str(d).strip()),
+    )
+
+
+def _check_dependencies(servers: dict[str, Server]) -> None:
+    for key, server in servers.items():
+        for dep in server.depends_on:
+            if dep not in servers:
+                raise ConfigError(f"servers.{key}.depends_on: unknown server '{dep}'")
+            if dep == key:
+                raise ConfigError(f"servers.{key}.depends_on: a server cannot depend on itself")
+
+    def visit(key: str, path: tuple[str, ...]) -> None:
+        if key in path:
+            raise ConfigError("Circular depends_on: " + " → ".join((*path, key)))
+        for dep in servers[key].depends_on:
+            visit(dep, (*path, key))
+
+    for key in servers:
+        visit(key, ())
 
 
 def read_raw_config(path: Path) -> dict:
@@ -301,6 +402,22 @@ def load_config(path: Path) -> Config:
 # --------------------------------------------------------------------------- #
 # Wake logic
 # --------------------------------------------------------------------------- #
+def http_healthy(ip: str, svc: Service, timeout: float = 2.0) -> bool:
+    conn_cls = http.client.HTTPSConnection if svc.health_https else http.client.HTTPConnection
+    kwargs: dict[str, Any] = {"timeout": timeout}
+    if svc.health_https:  # internal services often use self-signed certificates
+        kwargs["context"] = ssl._create_unverified_context()  # noqa: S323
+    conn = conn_cls(ip, svc.port, **kwargs)
+    try:
+        conn.request("GET", svc.health_path, headers={"User-Agent": "wake-on-demand-healthcheck"})
+        status = conn.getresponse().status
+        return 200 <= status < 400
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
 def build_magic_packet(mac: str) -> bytes:
     return b"\xff" * 6 + bytes.fromhex(_normalize_mac(mac)) * 16
 
@@ -315,14 +432,15 @@ class Waker:
         self.last_wake_at: float | None = None   # wall clock, for the dashboard
         self.last_boot_seconds: float | None = None
         self.waiting = 0
-        self._reachable_until: dict[int, float] = {}
+        self._reachable_until: dict[str, float] = {}
         self._background: set[str] = set()
+        self.ha = power.HAConfig()
+        self.before_wake: Callable[[], None] | None = None
 
     def update(self, server: Server) -> None:
         """Apply a new config for this server and keep the wake state."""
         with self._lock:
-            if (server.ip, server.mac) != (self.server.ip, self.server.mac):
-                self._reachable_until.clear()
+            self._reachable_until.clear()
             self.server = server
 
     @property
@@ -339,16 +457,30 @@ class Waker:
         except OSError:
             return False
 
-    def is_reachable(self, port: int, *, use_cache: bool = True) -> bool:
-        now = time.monotonic()
-        if use_cache and self._reachable_until.get(port, 0.0) > now:
+    def service_up(self, svc: Service, timeout: float = 1.0) -> bool:
+        """Port answers – and, with a health_path, the HTTP check says the app is ready.
+
+        The HTTP check avoids the short 502 phase where e.g. Jellyfin already
+        listens on its port but still answers 503 while it starts."""
+        if not self.port_open(svc.port, timeout):
+            return False
+        if not svc.health_path:
             return True
-        ok = self.port_open(port)
+        return http_healthy(self.server.ip, svc, timeout=max(timeout, 2.0))
+
+    def is_reachable(self, svc: Service, *, use_cache: bool = True) -> bool:
+        now = time.monotonic()
+        if use_cache and self._reachable_until.get(svc.key, 0.0) > now:
+            return True
+        ok = self.service_up(svc)
         if ok:
-            self._reachable_until[port] = now + self.server.reachable_cache_seconds
+            self._reachable_until[svc.key] = now + self.server.reachable_cache_seconds
         else:
-            self._reachable_until.pop(port, None)
+            self._reachable_until.pop(svc.key, None)
         return ok
+
+    def forget_reachable(self) -> None:
+        self._reachable_until.clear()
 
     # -- wake ---------------------------------------------------------------- #
     def send_magic_packets(self) -> None:
@@ -362,6 +494,21 @@ class Waker:
                 if i < s.wake_packets - 1:
                     time.sleep(s.wake_packet_interval)
 
+    def send_wake(self) -> None:
+        """Magic packet and/or Home Assistant call, as configured. Errors are logged."""
+        s = self.server
+        if s.uses_wol:
+            try:
+                self.send_magic_packets()
+            except OSError:
+                LOG.exception("Failed to send magic packet to %s", s.name)
+        if s.uses_ha_wake:
+            try:
+                power.call_ha(self.ha, s.ha_wake)
+                LOG.info("Home Assistant %s called to wake %s", s.ha_wake, s.name)
+            except Exception as err:  # noqa: BLE001 - network errors must not break waking
+                LOG.warning("Home Assistant wake for %s failed: %s", s.name, err)
+
     def _maybe_wake(self) -> bool:
         """Send packets unless a wake happened within the cooldown. Returns True if sent."""
         with self._lock:
@@ -373,17 +520,14 @@ class Waker:
             self._last_wake = time.monotonic()
             self.last_wake_at = time.time()
         # Sending happens outside the lock so other threads are never blocked.
-        try:
-            self.send_magic_packets()
-        except OSError:
-            LOG.exception("Failed to send magic packet to %s", self.server.name)
+        self.send_wake()
         return True
 
     def wait_for(self, svc: Service) -> tuple[bool, float]:
         start = time.monotonic()
         deadline = start + self.server.timeout
         while time.monotonic() < deadline:
-            if self.is_reachable(svc.port, use_cache=False):
+            if self.is_reachable(svc, use_cache=False):
                 elapsed = time.monotonic() - start
                 LOG.info("%s reachable after %.1fs", svc.name, elapsed)
                 return True, elapsed
@@ -397,9 +541,11 @@ class Waker:
     ) -> tuple[bool, float, bool, Any]:
         """Wake if needed and wait. ``on_wake`` runs once when packets were sent;
         its return value is passed back (used to link the history entry)."""
-        if self.is_reachable(svc.port):
+        if self.is_reachable(svc):
             return True, 0.0, False, None
         LOG.info("%s is down – starting wake of %s", svc.name, self.server.name)
+        if self.before_wake and self.server.depends_on and not self.cooldown_left:
+            self.before_wake()   # wakes the servers this one depends on, and waits for them
         sent = self._maybe_wake()
         token = on_wake() if (sent and on_wake) else None
         with self._lock:
@@ -439,13 +585,25 @@ class Waker:
 
 
 class State:
-    """Current config plus one Waker per server; swapped atomically on reload."""
+    """Current config plus one Waker per server; swapped atomically on reload.
 
-    def __init__(self, cfg: Config, config_path: Path | None = None) -> None:
+    Also the place where wakes and sleeps are started from (requests, dashboard,
+    schedule, Home Assistant), so history, notifications and MQTT stay in step."""
+
+    def __init__(self, cfg: Config, config_path: Path | None = None, *,
+                 events: EventStore | None = None, notifier: Notifier | None = None) -> None:
         self._lock = threading.Lock()
         self.cfg = cfg
         self.config_path = config_path
-        self.wakers: dict[str, Waker] = {k: Waker(s) for k, s in cfg.servers.items()}
+        self.events = events or EventStore(":memory:")
+        self.notifier = notifier or Notifier(lambda: self.cfg.notifications)
+        self.runtime = Runtime(self.events)
+        self.started = time.time()
+        self.activity: dict[str, float] = {}      # server -> last real request (wall clock)
+        self.sleeping_since: dict[str, float] = {}  # server -> when we sent it to sleep
+        self.listeners: list[Callable[[str, str, dict], None]] = []   # (event, server, data)
+        self.wakers: dict[str, Waker] = {}
+        self.apply(cfg)
 
     def apply(self, cfg: Config) -> None:
         with self._lock:
@@ -456,9 +614,12 @@ class State:
                     w = Waker(server)
                 else:
                     w.update(server)
+                w.ha = cfg.homeassistant
+                w.before_wake = lambda key=key: self.wake_dependencies(key)
                 wakers[key] = w
             self.wakers = wakers
             self.cfg = cfg
+        self.events.set_retention(cfg.history)
 
     def snapshot(self) -> tuple[Config, dict[str, Waker]]:
         with self._lock:
@@ -466,6 +627,142 @@ class State:
 
     def waker_for(self, svc: Service) -> Waker:
         return self.snapshot()[1][svc.server]
+
+    # -- runtime switches (dashboard / Home Assistant) ------------------------ #
+    def quiet_now(self, server: Server) -> bool:
+        return self.runtime.enabled(server.key, "quiet_hours") and server.in_quiet_hours()
+
+    def keep_awake_left(self, key: str) -> float:
+        return max(0.0, self.runtime.keep_awake_until(key) - time.time())
+
+    def note_activity(self, key: str) -> None:
+        self.activity[key] = time.time()
+        self.sleeping_since.pop(key, None)
+
+    def idle_seconds(self, key: str) -> float:
+        w = self.wakers.get(key)
+        last = max(self.activity.get(key, 0.0), self.started, (w.last_wake_at or 0.0) if w else 0.0)
+        return max(0.0, time.time() - last)
+
+    def _emit(self, event: str, server: str, **data: Any) -> None:
+        for fn in list(self.listeners):
+            try:
+                fn(event, server, data)
+            except Exception:  # noqa: BLE001 - a listener must never break waking
+                LOG.exception("Event listener failed")
+
+    # -- wake ---------------------------------------------------------------- #
+    def begin_wake(self, svc: Service, **trigger: Any) -> int:
+        """Called once per wake that actually sent packets."""
+        event_id = self.events.start_wake(svc, **trigger)
+        server = self.cfg.servers.get(svc.server)
+        self.sleeping_since.pop(svc.server, None)
+        what = trigger.get("source", "request")
+        if what == "request":
+            what = f"{trigger.get('host', '')}{trigger.get('path', '')}"
+        self.notifier.notify("wake", server=server.name if server else svc.server, service=svc.name, trigger=what)
+        self._emit("wake", svc.server, service=svc.key, trigger=what)
+        return event_id
+
+    def finish_wake(self, svc: Service, event_id: int | None, ok: bool, elapsed: float) -> None:
+        if event_id is None:
+            return
+        self.events.finish_wake(event_id, ok, elapsed)
+        server = self.cfg.servers.get(svc.server)
+        self.notifier.notify("ready" if ok else "timeout", server=server.name if server else svc.server,
+                             service=svc.name, seconds=round(elapsed, 1))
+        self._emit("ready" if ok else "timeout", svc.server, service=svc.key, seconds=round(elapsed, 1))
+
+    def wake_service(self, svc: Service, *, source: str, client: str = "", wait: bool = True
+                     ) -> tuple[bool, float, bool] | None:
+        """Wake for dashboard, schedule, Home Assistant or a dependency."""
+        waker = self.waker_for(svc)
+        if not wait:
+            waker.start_background_wake(
+                svc, on_wake=lambda: self.begin_wake(svc, source=source, client=client),
+                on_done=lambda ok, elapsed, event_id: self.finish_wake(svc, event_id, ok, elapsed))
+            return None
+        ok, elapsed, sent, event_id = waker.wake_and_wait(
+            svc, on_wake=lambda: self.begin_wake(svc, source=source, client=client))
+        self.finish_wake(svc, event_id, ok, elapsed)
+        return ok, elapsed, sent
+
+    def wake_server(self, key: str, *, source: str, client: str = "", wait: bool = False) -> bool:
+        cfg, wakers = self.snapshot()
+        if key not in cfg.servers:
+            return False
+        services = cfg.services_of(key)
+        if services:
+            self.wake_service(services[0], source=source, client=client, wait=wait)
+        else:  # a server without services: just send the packets
+            wakers[key].send_wake()
+        return True
+
+    def wake_dependencies(self, key: str) -> None:
+        cfg = self.cfg
+        for dep in cfg.servers[key].depends_on:
+            services = cfg.services_of(dep)
+            LOG.info("%s depends on %s – waking it first", cfg.servers[key].name, cfg.servers[dep].name)
+            if not services:
+                self.wakers[dep].send_wake()
+                continue
+            result = self.wake_service(services[0], source="dependency", wait=True)
+            if result and not result[0]:
+                LOG.warning("Dependency %s did not come up – waking %s anyway", cfg.servers[dep].name,
+                            cfg.servers[key].name)
+
+    # -- sleep --------------------------------------------------------------- #
+    def sleep_server(self, key: str, *, source: str, reason: str = "") -> tuple[bool, str]:
+        cfg, wakers = self.snapshot()
+        server = cfg.servers.get(key)
+        if not server or not server.sleep:
+            return False, "No sleep method configured for this server"
+        LOG.info("Putting %s to sleep (%s%s) via %s", server.name, source, f", {reason}" if reason else "",
+                 server.sleep.method)
+        try:
+            power.put_to_sleep(server.sleep, server.ip, cfg.homeassistant)
+        except Exception as err:  # noqa: BLE001
+            msg = str(err) or err.__class__.__name__
+            LOG.warning("Sleep for %s failed: %s", server.name, msg)
+            self.events.record_sleep(key, source, ok=False, reason=msg)
+            self.notifier.notify("sleep_failed", server=server.name, error=msg)
+            self._emit("sleep_failed", key, error=msg)
+            return False, msg
+        wakers[key].forget_reachable()
+        self.sleeping_since[key] = time.time()
+        self.runtime.set_keep_awake(key, 0)
+        self.events.record_sleep(key, source, ok=True, reason=reason)
+        self.notifier.notify("sleep", server=server.name, reason=reason or source)
+        self._emit("sleep", key, source=source, reason=reason)
+        return True, ""
+
+
+class Runtime:
+    """Switches that the dashboard and Home Assistant can flip without editing the config.
+
+    Stored in the history database, so they survive a restart."""
+
+    FLAGS = ("auto_sleep", "wake_schedule", "quiet_hours")
+
+    def __init__(self, store: EventStore) -> None:
+        self.store = store
+
+    def enabled(self, server: str, flag: str) -> bool:
+        return self.store.kv_get(f"{flag}:{server}", "1") == "1"
+
+    def set_enabled(self, server: str, flag: str, value: bool) -> None:
+        if flag not in self.FLAGS:
+            raise ValueError(f"unknown switch {flag}")
+        self.store.kv_set(f"{flag}:{server}", "1" if value else "0")
+
+    def keep_awake_until(self, server: str) -> float:
+        try:
+            return float(self.store.kv_get(f"keep_awake:{server}", "0"))
+        except ValueError:
+            return 0.0
+
+    def set_keep_awake(self, server: str, until: float) -> None:
+        self.store.kv_set(f"keep_awake:{server}", str(until))
 
 
 # --------------------------------------------------------------------------- #
@@ -541,7 +838,7 @@ def _label(value: str) -> str:
 def render_metrics(state: "State", events: EventStore) -> str:
     """Prometheus text format, no client library needed."""
     cfg, wakers = state.snapshot()
-    probes = {k: _PROBES.submit(wakers[s.server].port_open, s.port, 0.5) for k, s in cfg.services.items()}
+    probes = {k: _PROBES.submit(wakers[s.server].service_up, s, 0.5) for k, s in cfg.services.items()}
     counts = events.metric_counts()
     out = [
         "# HELP wake_on_demand_service_up Service port answers (1) or not (0).",
@@ -560,7 +857,7 @@ def render_metrics(state: "State", events: EventStore) -> str:
             out.append(f'wake_on_demand_last_boot_seconds{{server="{_label(k)}"}} {w.last_boot_seconds:.1f}')
     out += ["# HELP wake_on_demand_quiet_hours Server is in its quiet hours (1) or not (0).",
             "# TYPE wake_on_demand_quiet_hours gauge"]
-    out += [f'wake_on_demand_quiet_hours{{server="{_label(k)}"}} {int(s.in_quiet_hours())}'
+    out += [f'wake_on_demand_quiet_hours{{server="{_label(k)}"}} {int(state.quiet_now(s))}'
             for k, s in cfg.servers.items()]
     out += ["# HELP wake_on_demand_wakes_total Wakes in the stored history by result.",
             "# TYPE wake_on_demand_wakes_total counter"]
@@ -593,6 +890,7 @@ def create_app(
     data_dir: Path | None = None,
     dashboard_password: str | None = None,
     dashboard_port: int | None = None,
+    background: bool | None = None,
 ) -> Flask:
     env = os.environ
     if cfg is None:
@@ -610,30 +908,20 @@ def create_app(
         dashboard_port = None  # same port: no split
 
     app = Flask(__name__, static_folder=None)
-    state = State(cfg, config_path)
-    events = EventStore.open(data_dir)
-    notifier = Notifier(lambda: state.cfg.notifications)
-    app.config.update(STATE=state, EVENTS=events, LOGS=LOG_BUFFER, NOTIFIER=notifier)
+    events = EventStore.open(data_dir, retention=cfg.history)
+    state = State(cfg, config_path, events=events)
+    notifier = state.notifier
+    begin_wake, finish_wake = state.begin_wake, state.finish_wake
+    app.config.update(STATE=state, EVENTS=events, LOGS=LOG_BUFFER, NOTIFIER=notifier,
+                      BEGIN_WAKE=begin_wake, FINISH_WAKE=finish_wake)
 
-    def begin_wake(svc: Service, **trigger: Any) -> int:
-        """Called once per wake that actually sent packets."""
-        event_id = events.start_wake(svc, **trigger)
-        server = state.cfg.servers.get(svc.server)
-        what = trigger.get("source", "request")
-        if what == "request":
-            what = f"{trigger.get('host', '')}{trigger.get('path', '')}"
-        notifier.notify("wake", server=server.name if server else svc.server, service=svc.name, trigger=what)
-        return event_id
-
-    def finish_wake(svc: Service, event_id: int | None, ok: bool, elapsed: float) -> None:
-        if event_id is None:
-            return
-        events.finish_wake(event_id, ok, elapsed)
-        server = state.cfg.servers.get(svc.server)
-        notifier.notify("ready" if ok else "timeout", server=server.name if server else svc.server,
-                        service=svc.name, seconds=round(elapsed, 1))
-
-    app.config.update(BEGIN_WAKE=begin_wake, FINISH_WAKE=finish_wake)
+    from automation import Automation
+    automation = Automation(state)
+    app.config["AUTOMATION"] = automation
+    if background is None:
+        background = env.get("WAKE_BACKGROUND", "1").lower() not in ("0", "false", "no")
+    if background:
+        automation.start()
 
     def token_ok() -> bool:
         token = state.cfg.api_token
@@ -680,14 +968,16 @@ def create_app(
             return _reply(403, status="forbidden")
         svc = cfg.services[svc_key]
         waker = state.waker_for(svc)
+        reason = ignore_reason(cfg, uri, user_agent)
 
-        if waker.is_reachable(svc.port):
+        if waker.is_reachable(svc):
+            if not reason:  # background polling does not keep a server awake
+                state.note_activity(svc.server)
             return _reply(200, svc, status="authorized")
 
         server = cfg.servers[svc.server]
         browser = cfg.waiting_page and is_browser_navigation(request.headers)
-        reason = ignore_reason(cfg, uri, user_agent)
-        if not reason and server.in_quiet_hours():
+        if not reason and state.quiet_now(server):
             reason = "quiet hours"
         if reason:
             LOG.info("Wake suppressed for %s (%s, uri=%s)", svc.name, reason, uri or "-")
@@ -700,6 +990,7 @@ def create_app(
                        proxy=request.remote_addr or "", source="request")
 
         if browser:
+            state.note_activity(svc.server)
             # Answer at once with a page that reloads itself until the service is up,
             # instead of holding the browser (and the proxy's timeout) for minutes.
             waker.start_background_wake(
@@ -708,6 +999,7 @@ def create_app(
             return _page(render_waiting_page(request.headers, svc, server, started_at=waker.last_wake_at,
                                              typical=waker.last_boot_seconds), svc)
 
+        state.note_activity(svc.server)
         ok, elapsed, sent, event_id = waker.wake_and_wait(svc, on_wake=lambda: begin_wake(svc, **trigger))
         finish_wake(svc, event_id, ok, elapsed)
         if ok:
@@ -746,7 +1038,7 @@ def create_app(
             servers={k: s.name for k, s in cfg.servers.items()},
             services={
                 k: {"name": s.name, "server": s.server,
-                    "reachable": wakers[s.server].port_open(s.port, timeout=0.5)}
+                    "reachable": wakers[s.server].service_up(s, timeout=0.5)}
                 for k, s in cfg.services.items()
             },
         )

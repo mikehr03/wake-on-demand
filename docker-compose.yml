@@ -12,6 +12,11 @@ services:
       # Enables the web dashboard on port 8081 (DASHBOARD_PORT). Pick a strong password.
       - DASHBOARD_PASSWORD=change-me
       # - WAKE_API_TOKEN=change-me
+      # - HASS_TOKEN=...            # Home Assistant token (optional)
+      # - MQTT_PASSWORD=...         # MQTT password (optional)
+      # SSO through Authelia/Authentik (optional, see README):
+      # - DASHBOARD_AUTH_HEADER=Remote-User
+      # - DASHBOARD_TRUSTED_PROXIES=192.168.1.2
       # - PUID=1000   # owner of config.yaml / data on the host (default 10001)
       # - PGID=1000
     volumes:
@@ -19,3 +24,5 @@ services:
       - ./config.yaml:/config/config.yaml
       # Wake history (SQLite)
       - ./data:/data
+      # Optional: SSH key for "sleep via SSH"
+      # - ./id_ed25519:/config/id_ed25519:ro

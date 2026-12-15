@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ LOG = logging.getLogger("wake-on-demand")
 DB_NAME = "wake-history.db"
 RETENTION_DAYS = 90
 MAX_ROWS = 50_000
+PRUNE_EVERY_SECONDS = 3600
 # Suppressed requests (background polling) arrive every few seconds while a
 # server sleeps; repeats of the same rule within this window are counted on
 # one row instead of creating new ones.
@@ -25,8 +28,8 @@ CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
     last_ts REAL NOT NULL,
-    kind TEXT NOT NULL,          -- wake | suppressed | rejected | config
-    status TEXT,                 -- wake: waking | ok | timeout
+    kind TEXT NOT NULL,          -- wake | suppressed | rejected | config | sleep | power | warning
+    status TEXT,                 -- wake: waking | ok | timeout · sleep: ok | error · power: up | down
     server TEXT,
     service TEXT,
     host TEXT,
@@ -41,6 +44,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
 CREATE INDEX IF NOT EXISTS events_kind_ts ON events (kind, ts);
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 COLUMNS = ("id", "ts", "last_ts", "kind", "status", "server", "service", "host", "path",
@@ -51,32 +55,62 @@ def _clip(value: Any, limit: int = 500) -> str:
     return str(value or "")[:limit]
 
 
+@dataclass(frozen=True)
+class HistoryConfig:
+    retention_days: float = RETENTION_DAYS   # 0 = keep forever
+    max_size_mb: float = 0                   # 0 = no size limit
+    max_rows: int = MAX_ROWS
+
+
+def parse_history(raw: Any) -> HistoryConfig:
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise ValueError("history must be a mapping (retention_days, max_size_mb)")
+    try:
+        days = float(raw.get("retention_days", RETENTION_DAYS) or 0)
+        size = float(raw.get("max_size_mb", 0) or 0)
+        rows = int(raw.get("max_rows", MAX_ROWS) or MAX_ROWS)
+    except (TypeError, ValueError):
+        raise ValueError("history.retention_days, max_size_mb and max_rows must be numbers") from None
+    if days < 0 or size < 0 or rows < 100:
+        raise ValueError("history: retention_days and max_size_mb must be ≥ 0, max_rows ≥ 100")
+    if size and size < 1:
+        raise ValueError("history.max_size_mb must be at least 1 (or 0 for no limit)")
+    return HistoryConfig(days, size, rows)
+
+
 class EventStore:
     """Thread-safe event log. Falls back to memory when the data dir is not writable."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, retention: HistoryConfig | None = None) -> None:
         self.path = path
         self.persistent = path != ":memory:"
+        self.retention = retention or HistoryConfig()
         self._lock = threading.Lock()
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.executescript(SCHEMA)
         if self.persistent:
             self._db.execute("PRAGMA journal_mode=WAL")
+            # Lets the size limit actually give space back to the file system.
+            if self._db.execute("PRAGMA auto_vacuum").fetchone()[0] != 2:
+                self._db.execute("PRAGMA auto_vacuum = INCREMENTAL")
+                self._db.execute("VACUUM")
         self._suppress_rows: dict[tuple, tuple[int, float]] = {}
         self._writes = 0
+        self._last_prune = 0.0
 
     @classmethod
-    def open(cls, data_dir: Path | None) -> "EventStore":
+    def open(cls, data_dir: Path | None, retention: HistoryConfig | None = None) -> "EventStore":
         if data_dir is not None:
             try:
                 data_dir.mkdir(parents=True, exist_ok=True)
-                store = cls(str(data_dir / DB_NAME))
+                store = cls(str(data_dir / DB_NAME), retention)
                 LOG.info("Wake history: %s", store.path)
                 return store
             except (OSError, sqlite3.Error) as err:
                 LOG.warning("Wake history not persisted (%s is not writable: %s) – keeping it in memory",
                             data_dir, err)
-        return cls(":memory:")
+        return cls(":memory:", retention)
 
     # -- writes ------------------------------------------------------------- #
     def _insert(self, **row: Any) -> int:
@@ -88,17 +122,94 @@ class EventStore:
         with self._lock:
             cur = self._db.execute(f"INSERT INTO events ({cols}) VALUES ({marks})", tuple(row.values()))
             self._writes += 1
-            if self._writes % 500 == 0:
+            if self._writes % 500 == 0 or now - self._last_prune > PRUNE_EVERY_SECONDS:
                 self._prune()
             return int(cur.lastrowid)
 
-    def _prune(self) -> None:
-        cutoff = time.time() - RETENTION_DAYS * 86400
-        self._db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
-        self._db.execute(
+    def set_retention(self, retention: HistoryConfig) -> None:
+        with self._lock:
+            changed = retention != self.retention
+            self.retention = retention
+            if changed:
+                self._prune()
+
+    def prune(self) -> dict:
+        with self._lock:
+            return self._prune()
+
+    def _size_bytes(self) -> int:
+        page_size = self._db.execute("PRAGMA page_size").fetchone()[0]
+        pages = self._db.execute("PRAGMA page_count").fetchone()[0]
+        free = self._db.execute("PRAGMA freelist_count").fetchone()[0]
+        return (pages - free) * page_size
+
+    def _prune(self) -> dict:
+        """Apply age, row and size limits. Caller holds the lock."""
+        self._last_prune = time.time()
+        r = self.retention
+        removed = 0
+        if r.retention_days:
+            cutoff = time.time() - r.retention_days * 86400
+            removed += self._db.execute("DELETE FROM events WHERE ts < ?", (cutoff,)).rowcount
+        removed += self._db.execute(
             "DELETE FROM events WHERE id <= (SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?)",
-            (MAX_ROWS,),
-        )
+            (r.max_rows,),
+        ).rowcount
+        if r.max_size_mb and self.persistent:
+            limit = r.max_size_mb * 1024 * 1024
+            # Drop the oldest 10 % until the used pages fit; suppressed/power rows go first.
+            for _ in range(30):
+                if self._size_bytes() <= limit:
+                    break
+                total = self._db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+                if total <= 100:
+                    break
+                n = max(1, total // 10)
+                removed += self._db.execute(
+                    "DELETE FROM events WHERE id IN (SELECT id FROM events ORDER BY "
+                    "CASE WHEN kind IN ('suppressed', 'power', 'rejected') THEN 0 ELSE 1 END, id LIMIT ?)",
+                    (n,)).rowcount
+        if removed and self.persistent:
+            self._db.execute("PRAGMA incremental_vacuum")
+        self._suppress_rows.clear()
+        return {"removed": removed}
+
+    def info(self) -> dict:
+        with self._lock:
+            q = self._db.execute
+            rows = q("SELECT COUNT(*), MIN(ts) FROM events").fetchone()
+            by_kind = dict(q("SELECT kind, COUNT(*) FROM events GROUP BY kind").fetchall())
+            size = 0
+            if self.persistent:
+                size = sum(os.path.getsize(p) for p in (self.path, self.path + "-wal") if os.path.exists(p))
+            else:
+                size = self._size_bytes()
+        r = self.retention
+        return {"rows": rows[0], "oldest": rows[1], "by_kind": by_kind, "size_bytes": size,
+                "persistent": self.persistent, "path": self.path if self.persistent else "",
+                "retention_days": r.retention_days, "max_size_mb": r.max_size_mb, "max_rows": r.max_rows}
+
+    def clear(self, kind: str | None = None) -> int:
+        with self._lock:
+            if kind:
+                n = self._db.execute("DELETE FROM events WHERE kind = ?", (kind,)).rowcount
+            else:
+                n = self._db.execute("DELETE FROM events").rowcount
+            self._suppress_rows.clear()
+            if self.persistent:
+                self._db.execute("VACUUM")
+            return n
+
+    # -- key/value (runtime switches) --------------------------------------- #
+    def kv_get(self, key: str, default: str = "") -> str:
+        with self._lock:
+            row = self._db.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def kv_set(self, key: str, value: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO kv (key, value) VALUES (?, ?) "
+                             "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
     def start_wake(self, svc: Any, *, host: str = "", path: str = "", user_agent: str = "",
                    client: str = "", proxy: str = "", source: str = "request") -> int:
@@ -137,6 +248,27 @@ class EventStore:
 
     def record_config(self, detail: str) -> None:
         self._insert(kind="config", source="dashboard", reason=_clip(detail))
+
+    def record_sleep(self, server: str, source: str, *, ok: bool, reason: str = "") -> None:
+        self._insert(kind="sleep", status="ok" if ok else "error", server=server, source=source,
+                     reason=_clip(reason))
+
+    def record_power(self, server: str, up: bool, ts: float | None = None) -> None:
+        """Server came up / went down (seen by the background check)."""
+        row: dict[str, Any] = dict(kind="power", status="up" if up else "down", server=server)
+        if ts:
+            row["ts"] = ts
+        self._insert(**row)
+
+    def last_power_up(self, server: str) -> float | None:
+        """When the server last came up – None if the last record says it went down."""
+        with self._lock:
+            row = self._db.execute("SELECT ts, status FROM events WHERE kind = 'power' AND server = ? "
+                                   "ORDER BY id DESC LIMIT 1", (server,)).fetchone()
+        return row[0] if row and row[1] == "up" else None
+
+    def record_warning(self, server: str, reason: str) -> None:
+        self._insert(kind="warning", server=server, reason=_clip(reason))
 
     # -- reads -------------------------------------------------------------- #
     def recent(self, *, kind: str | None = None, service: str | None = None,
@@ -195,6 +327,101 @@ class EventStore:
         return {"servers": per_server, "suppressed_24h": suppressed_24h,
                 "rejected_24h": rejected_24h, "top_triggers_7d": top_triggers}
 
+
+    def charts(self, days: int = 30, now: float | None = None) -> dict:
+        """Data for the dashboard charts, bucketed by local day."""
+        days = max(1, min(int(days), 366))
+        now = now or time.time()
+        lt = time.localtime(now)
+        today0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        starts = [time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - i, 0, 0, 0, 0, 0, -1))
+                  for i in range(days - 1, -1, -1)]
+        since = starts[0]
+        labels = [time.strftime("%Y-%m-%d", time.localtime(t + 3600)) for t in starts]
+
+        def day_index(ts: float) -> int:
+            for i in range(len(starts) - 1, -1, -1):
+                if ts >= starts[i]:
+                    return i
+            return -1
+
+        with self._lock:
+            q = self._db.execute
+            wakes = q("SELECT ts, server, status, wait_seconds, source FROM events "
+                      "WHERE kind = 'wake' AND ts >= ? ORDER BY ts", (since,)).fetchall()
+            power = q("SELECT ts, server, status FROM events WHERE kind = 'power' AND ts >= ? ORDER BY ts",
+                      (since,)).fetchall()
+            before = q("SELECT server, status FROM events WHERE id IN (SELECT MAX(id) FROM events "
+                       "WHERE kind = 'power' AND ts < ? GROUP BY server)", (since,)).fetchall()
+            sleeps = q("SELECT ts, server, status FROM events WHERE kind = 'sleep' AND ts >= ?",
+                       (since,)).fetchall()
+            suppressed = q("SELECT last_ts, count FROM events WHERE kind = 'suppressed' AND last_ts >= ?",
+                           (since,)).fetchall()
+
+        servers: dict[str, dict] = {}
+
+        def srv(key: str) -> dict:
+            return servers.setdefault(key or "", {
+                "wakes_ok": [0] * days, "wakes_timeout": [0] * days, "boot_avg": [None] * days,
+                "awake_hours": [0.0] * days, "sleeps": [0] * days, "boots": []})
+
+        boot_sum: dict[tuple[str, int], list[float]] = {}
+        by_hour = [[0] * 24 for _ in range(7)]
+        sources: dict[str, int] = {}
+        for ts, server, status, wait, source in wakes:
+            i = day_index(ts)
+            s = srv(server)
+            if status == "timeout":
+                s["wakes_timeout"][i] += 1
+            else:
+                s["wakes_ok"][i] += 1
+            if status == "ok" and wait is not None:
+                boot_sum.setdefault((server, i), []).append(wait)
+                s["boots"].append([round(ts), wait])
+            t = time.localtime(ts)
+            by_hour[t.tm_wday][t.tm_hour] += 1
+            sources[source or "request"] = sources.get(source or "request", 0) + 1
+        for (server, i), vals in boot_sum.items():
+            srv(server)["boot_avg"][i] = round(sum(vals) / len(vals), 1)
+        for ts, server, status in sleeps:
+            if status == "ok":
+                srv(server)["sleeps"][day_index(ts)] += 1
+
+        # Awake time from up/down transitions, split at local midnight.
+        up_since: dict[str, float | None] = {k: (since if st == "up" else None) for k, st in before}
+        bounds = starts + [today0 + 86400 * 2]
+
+        def add_interval(server: str, a: float, b: float) -> None:
+            s = srv(server)
+            for i in range(days):
+                lo, hi = max(a, bounds[i]), min(b, bounds[i + 1], now)
+                if hi > lo:
+                    s["awake_hours"][i] += (hi - lo) / 3600
+
+        for ts, server, status in power:
+            if status == "up":
+                up_since.setdefault(server, None)
+                if up_since[server] is None:
+                    up_since[server] = ts
+            else:
+                start = up_since.get(server)
+                if start is not None:
+                    add_interval(server, start, ts)
+                up_since[server] = None
+        for server, start in up_since.items():
+            if start is not None:
+                add_interval(server, start, now)
+        for s in servers.values():
+            s["awake_hours"] = [round(h, 2) for h in s["awake_hours"]]
+            s["boots"] = s["boots"][-200:]
+
+        supp = [0] * days
+        for ts, count in suppressed:
+            i = day_index(ts)
+            if i >= 0:
+                supp[i] += count or 1
+        return {"days": labels, "servers": servers, "by_hour": by_hour, "sources": sources,
+                "suppressed": supp}
 
     def metric_counts(self) -> dict:
         with self._lock:

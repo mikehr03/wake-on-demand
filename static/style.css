@@ -114,3 +114,66 @@ label.check.top { margin-top: 14px; }
 #yamlText { min-height: 60vh; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .badge.quiet { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* ---- PR3: charts, toggles, server actions ---- */
+:root {
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --seq-0: color-mix(in srgb, var(--muted) 12%, transparent);
+  --seq-1: #cfe2fa; --seq-2: #9cc4f3; --seq-3: #5f9fe9; --seq-4: #257de0; --seq-5: #17549e;
+}
+:root[data-theme="dark"] {
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  --seq-1: #173459; --seq-2: #1f4f86; --seq-3: #2a6dbb; --seq-4: #338ced; --seq-5: #8bbcf5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --seq-1: #173459; --seq-2: #1f4f86; --seq-3: #2a6dbb; --seq-4: #338ced; --seq-5: #8bbcf5;
+  }
+}
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.chart-card h3 { margin-bottom: 6px; }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .axis { stroke: color-mix(in srgb, var(--muted) 60%, transparent); stroke-width: 1; }
+.chart .tick { fill: var(--muted); font-size: 11px; }
+.chart .hit { fill: transparent; }
+.chart .hit:hover { fill: color-mix(in srgb, var(--muted) 8%, transparent); }
+.chart .dot { stroke: var(--panel); stroke-width: 2; }
+.chart.heat { max-width: 620px; }
+.chart .cell:hover { stroke: var(--text); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text); margin-bottom: 6px; }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.chart-tip { position: fixed; z-index: 30; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; font-size: 12px; box-shadow: 0 4px 16px rgb(0 0 0 / 15%); max-width: 280px; }
+.chart-tip .tip-h { color: var(--muted); margin-bottom: 3px; }
+.server-card .actions { margin: 0 0 10px; gap: 8px 14px; }
+.small-select { width: auto; padding: 3px 8px; font-size: 12px; }
+.toggle { flex-direction: row; align-items: center; gap: 6px; color: var(--text); cursor: pointer; font-size: 12.5px; }
+.toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.toggle span { width: 28px; height: 16px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 35%, transparent); position: relative; transition: background .15s; }
+.toggle span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.toggle input:checked + span { background: var(--accent); }
+.toggle input:checked + span::after { transform: translateX(12px); }
+.toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.span2 { grid-column: span 2; }
+.server-form textarea { min-height: 64px; }
+#ssoUser:empty { display: none; }
+
+/* Phones / installed app */
+@media (max-width: 640px) {
+  header { gap: 8px 12px; padding: 8px 12px; }
+  nav { order: 3; width: 100%; overflow-x: auto; }
+  main { padding: 14px 12px 80px; }
+  .servers, .charts { grid-template-columns: 1fr; }
+  .grid4, .grid2 { grid-template-columns: 1fr; }
+  .span2, .span3 { grid-column: auto; }
+  .toolbar { flex-wrap: wrap; }
+  .table { font-size: 12.5px; }
+}
+@media (display-mode: standalone) { header { padding-top: max(10px, env(safe-area-inset-top)); } }
+#clearKind { width: auto; }

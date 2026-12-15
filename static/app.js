@@ -184,6 +184,127 @@ const DE = {
   "Import": "Importieren",
   "Imported – check and save": "Importiert – prüfen und speichern",
   "quiet hours": "Ruhezeit",
+  // PR3
+  "Statistics": "Auswertung",
+  "7 days": "7 Tage", "30 days": "30 Tage", "90 days": "90 Tage",
+  "Show as table": "Als Tabelle zeigen",
+  "History storage": "Verlauf speichern",
+  "Retention (days and maximum size) is set under Settings → History storage.": "Aufbewahrung (Tage und maximale Größe) stellst du unter Einstellungen → Verlauf speichern ein.",
+  "Everything": "Alles",
+  "Suppressed requests": "Unterdrückte Anfragen",
+  "Power on/off records": "An/Aus-Einträge",
+  "Delete": "Löschen",
+  "Sleep": "Schlafen",
+  "Power on/off": "An/Aus",
+  "Warnings": "Warnungen",
+  "Home Assistant": "Home Assistant",
+  "Optional. Lets Home Assistant wake a server (e.g. through its Wake-on-LAN switch or a smart plug) or put it to sleep (a script or shell command). Create a long-lived access token in your Home Assistant profile.":
+    "Optional. Home Assistant kann dann einen Server wecken (z. B. über den Wake-on-LAN-Schalter oder eine smarte Steckdose) oder schlafen legen (Skript oder Shell-Command). Den langlebigen Zugriffstoken legst du in deinem Home-Assistant-Profil an.",
+  "Access token": "Zugriffstoken",
+  "Test connection": "Verbindung testen",
+  "Home Assistant via MQTT": "Home Assistant über MQTT",
+  "Optional. Every server appears in Home Assistant as a device: awake/asleep, last wake, boot time, idle time, next scheduled wake, buttons for wake and sleep, switches for auto-sleep, scheduled wake and quiet hours, a keep-awake number and an event entity for automations. Needs an MQTT broker (e.g. the Mosquitto add-on) and the MQTT integration.":
+    "Optional. Jeder Server erscheint in Home Assistant als Gerät: wach/schläft, letzter Wake, Bootzeit, Leerlauf, nächstes geplantes Wecken, Knöpfe für Wecken und Schlafen, Schalter für Auto-Schlaf, geplantes Wecken und Ruhezeiten, eine Wachhalten-Zahl und eine Ereignis-Entität für Automationen. Braucht einen MQTT-Broker (z. B. das Mosquitto-Add-on) und die MQTT-Integration.",
+  "Connect to MQTT": "Mit MQTT verbinden",
+  "Broker host": "Broker-Host",
+  "User": "Benutzer",
+  "Discovery prefix": "Discovery-Präfix",
+  "Base topic": "Basis-Topic",
+  "TLS": "TLS",
+  "How long wakes, sleeps and statistics are kept. Oldest entries are deleted first; background polling and on/off records go before wakes. 0 = no limit.":
+    "Wie lange Wakes, Schlafphasen und Statistiken aufbewahrt werden. Die ältesten Einträge werden zuerst gelöscht, Hintergrund-Abfragen und An/Aus-Einträge vor Wakes. 0 = keine Grenze.",
+  "Keep for (days)": "Aufbewahren (Tage)",
+  "Maximum size (MB)": "Maximale Größe (MB)",
+  "Server sent to sleep": "Server schlafen gelegt",
+  "Sleep failed": "Schlafen fehlgeschlagen",
+  "Server is not sleeping": "Server schläft nicht",
+  "Quiet hours (one per line)": "Ruhezeiten (eine pro Zeile)",
+  "Scheduled wake (one per line)": "Geplantes Wecken (eins pro Zeile)",
+  "Quiet hours: no automatic wakes in these windows; \"Wake now\" still works. Days are optional, e.g. mon-fri, sat,sun, weekdays, weekend (German works too: werktags, mo-fr). A window past midnight belongs to the day it starts. Times are server time (TZ).":
+    "Ruhezeiten: in diesen Fenstern keine automatischen Wakes, „Jetzt wecken“ geht trotzdem. Tage sind optional, z. B. mo-fr, sa,so, werktags, wochenende (Englisch geht auch: mon-fri, weekend). Ein Fenster über Mitternacht gehört zu dem Tag, an dem es beginnt. Zeiten in Serverzeit (TZ).",
+  "Sleep & power": "Schlafen & Strom",
+  "Put to sleep via": "Schlafen legen über",
+  "– not configured –": "– nicht eingerichtet –",
+  "SSH command": "SSH-Befehl",
+  "Webhook": "Webhook",
+  "Auto-sleep after idle (min)": "Auto-Schlaf nach Leerlauf (Min.)",
+  "0 = off": "0 = aus",
+  "Warn when awake longer than (h)": "Warnen, wenn länger wach als (Std.)",
+  "Depends on (server keys)": "Hängt ab von (Server-Schlüssel)",
+  "SSH user": "SSH-Benutzer",
+  "SSH port": "SSH-Port",
+  "Private key (path in container)": "Privater Schlüssel (Pfad im Container)",
+  "Command": "Befehl",
+  "Webhook URL": "Webhook-URL",
+  "Bearer token (optional)": "Bearer-Token (optional)",
+  "Home Assistant service": "Home-Assistant-Dienst",
+  "Entity": "Entität",
+  "Auto-sleep counts only requests through the proxy (ignore rules don't count), and never sleeps a server while one that depends on it is awake. \"Depends on\": these servers are woken first, e.g. a NAS the media server needs.":
+    "Auto-Schlaf zählt nur Anfragen über den Proxy (Ignore-Regeln zählen nicht) und legt nie einen Server schlafen, solange ein Server wach ist, der von ihm abhängt. „Hängt ab von“: diese Server werden zuerst geweckt, z. B. ein NAS, das der Medienserver braucht.",
+  "Wake via": "Wecken über",
+  "Wake-on-LAN": "Wake-on-LAN",
+  "Both": "Beides",
+  "Health check": "Healthcheck",
+  "Optional HTTP path that must answer before the service counts as up, e.g. /health for Jellyfin":
+    "Optionaler HTTP-Pfad, der antworten muss, bevor der Service als wach gilt, z. B. /health bei Jellyfin",
+  "Signed in through SSO? Reload": "Über SSO angemeldet? Neu laden",
+  "Sleep now": "Jetzt schlafen legen",
+  "Keep awake": "Wach halten",
+  "1 hour": "1 Stunde", "3 hours": "3 Stunden", "8 hours": "8 Stunden", "Until switched off": "Bis ich es abschalte",
+  "Stop keeping awake": "Wachhalten beenden",
+  "Kept awake until {t}": "Wach gehalten bis {t}",
+  "Kept awake": "Wach gehalten",
+  "Awake since": "Wach seit",
+  "Auto-sleep": "Auto-Schlaf",
+  "in {n} min (idle {i} min)": "in {n} Min. (Leerlauf {i} Min.)",
+  "after {n} min idle": "nach {n} Min. Leerlauf",
+  "off": "aus",
+  "Next scheduled wake": "Nächstes geplantes Wecken",
+  "Scheduled wake": "Geplantes Wecken",
+  "Depends on": "Hängt ab von",
+  "Needed by": "Wird gebraucht von",
+  "Not sleeping for {n} h": "Schläft seit {n} Std. nicht",
+  "Going to sleep…": "Geht schlafen…",
+  "Sleep command sent": "Schlafbefehl gesendet",
+  "Put {name} to sleep now?": "{name} jetzt schlafen legen?",
+  "Switches": "Schalter",
+  "Saved": "Gespeichert",
+  "Wakes per day": "Wakes pro Tag",
+  "Successful": "Erfolgreich",
+  "Timeouts": "Timeouts",
+  "Awake hours per day": "Wache Stunden pro Tag",
+  "Boot time per wake": "Bootzeit pro Wake",
+  "When wakes happen": "Wann geweckt wird",
+  "Wake triggers": "Weck-Auslöser",
+  "Suppressed requests per day": "Unterdrückte Anfragen pro Tag",
+  "{n} wakes": "{n} Wakes",
+  "Day": "Tag",
+  "No data in this period yet.": "In diesem Zeitraum noch keine Daten.",
+  "Awake hours are recorded from now on (every 30 s).": "Wache Stunden werden ab jetzt aufgezeichnet (alle 30 s).",
+  "{rows} entries · {size} · oldest {date}": "{rows} Einträge · {size} · ältester {date}",
+  "kept {d} days": "{d} Tage aufbewahrt",
+  "max. {mb} MB": "max. {mb} MB",
+  "no time limit": "ohne Zeitlimit",
+  "no size limit": "ohne Größenlimit",
+  "Delete these history entries?": "Diese Verlaufseinträge löschen?",
+  "{n} entries deleted": "{n} Einträge gelöscht",
+  "went to sleep": "schlafen gelegt",
+  "sleep failed": "Schlafen fehlgeschlagen",
+  "came up": "ist angegangen",
+  "went down": "ist ausgegangen",
+  "warning": "Warnung",
+  "auto": "automatisch",
+  "schedule": "Zeitplan",
+  "homeassistant": "Home Assistant",
+  "dependency": "Abhängigkeit",
+  "Connected": "Verbunden",
+  "MQTT connected": "MQTT verbunden",
+  "MQTT not connected": "MQTT nicht verbunden",
+  "Install as app": "Als App installieren",
+  "Source": "Quelle",
+  "Mon": "Mo", "Tue": "Di", "Wed": "Mi", "Thu": "Do", "Fri": "Fr", "Sat": "Sa", "Sun": "So",
+  "Sleep is set to Home Assistant – add the Home Assistant URL and token below.": "Schlafen läuft über Home Assistant – trage unten URL und Token von Home Assistant ein.",
+  "Password login is off – sign in through your SSO portal.": "Passwort-Login ist aus – melde dich über dein SSO-Portal an.",
 };
 
 let lang = localStorage.getItem("wod-lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
@@ -316,7 +437,9 @@ $("#loginForm").addEventListener("submit", async (e) => {
   } catch (err) { $("#loginError").textContent = err.message; }
 });
 
+let sessionInfo = {};
 $("#logout").addEventListener("click", async () => {
+  if (sessionInfo.sso && sessionInfo.logout_url) { location.href = sessionInfo.logout_url; return; }
   await api("logout", { method: "POST" }).catch(() => {});
   showLogin(t("Signed out."));
 });
@@ -328,7 +451,7 @@ function stopTimers() {
 }
 
 function switchTab(tab) {
-  if (!["overview", "history", "logs", "settings"].includes(tab)) tab = "overview";
+  if (!["overview", "stats", "history", "logs", "settings"].includes(tab)) tab = "overview";
   currentTab = tab;
   history.replaceState(null, "", "#" + tab);
   $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
@@ -336,6 +459,7 @@ function switchTab(tab) {
   stopTimers();
   if (tab === "overview") { loadOverview(); overviewTimer = setInterval(loadOverview, 5000); }
   if (tab === "history") loadHistory(true);
+  if (tab === "stats") loadStats();
   if (tab === "logs") { renderLogs(); pollLogs(); logTimer = setInterval(pollLogs, 2000); }
   if (tab === "settings") setSettingsMode(settingsMode);
 }
@@ -348,6 +472,7 @@ async function loadOverview() {
   const notices = [];
   if (!d.history_persistent) notices.push(t("Wake history is kept in memory only (data folder not writable) and is lost on restart. Mount the config folder writable – see README."));
   if (!d.config_writable) notices.push(t("The config file is read-only, so settings can't be saved from here. Mount it without <code>:ro</code>."));
+  if (d.mqtt && d.mqtt.enabled && !d.mqtt.connected) notices.push(t("MQTT not connected"));
   $("#notices").innerHTML = notices.map((n) => `<div class="notice warn">${n}</div>`).join("");
 
   const st = d.stats;
@@ -363,8 +488,11 @@ async function loadOverview() {
     [timeouts, "Timeouts (7 days)"], [st.suppressed_24h, "Suppressed requests (24 h)"], [st.rejected_24h, "Unknown hosts (24 h)"],
   ].map(([v, l]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${esc(t(l))}</div></div>`).join("");
 
-  $("#servers").innerHTML = d.servers.map(serverCard).join("");
+  const focused = document.activeElement;
+  if (!(focused && focused.tagName === "SELECT" && $("#servers").contains(focused)))
+    $("#servers").innerHTML = d.servers.map(serverCard).join("");
   $$("#servers [data-wake]").forEach((b) => b.addEventListener("click", () => wakeService(b.dataset.wake, b)));
+  bindServerActions($("#servers"));
 
   const tr = st.top_triggers_7d;
   $("#triggers").innerHTML = tr.length
@@ -378,7 +506,9 @@ async function loadOverview() {
 function serverCard(s) {
   let badge;
   if (s.waiting > 0) badge = `<span class="badge waking">${t("Waking…")}</span>`;
+  else if (s.sleeping && s.awake) badge = `<span class="badge waking">${t("Going to sleep…")}</span>`;
   else if (!s.awake && s.in_quiet_hours) badge = `<span class="badge quiet">${t("Quiet hours active")}</span>`;
+  else if (s.awake && s.awake_too_long) badge = `<span class="badge bad">${t("Not sleeping for {n} h", { n: hoursSince(s.awake_since) })}</span>`;
   else if (s.awake) badge = `<span class="badge up">${t("Awake")}</span>`;
   else badge = `<span class="badge down">${t("Asleep")}</span>`;
   const lw = s.last_wake;
@@ -390,18 +520,76 @@ function serverCard(s) {
     last = `${ago(lw.ts)} · ${res}<br><span class="muted mono">${by}</span>`;
   }
   const rows = s.services.map((v) => `<tr>
-      <td><b>${esc(v.name)}</b><div class="muted small">${esc(v.hosts.join(", ") || t("no hostname"))}</div></td>
+      <td><b>${esc(v.name)}</b><div class="muted small">${esc(v.hosts.join(", ") || t("no hostname"))}${v.health_path ? ` · <span class="mono">${esc(v.health_path)}</span>` : ""}</div></td>
       <td class="mono">${v.port}</td>
       <td>${v.reachable ? `<span class="badge up">${t("up")}</span>` : `<span class="badge down">${t("down")}</span>`}</td>
       <td><button class="small" data-wake="${esc(v.key)}" ${v.reachable ? "disabled" : ""}>${t("Wake now")}</button></td>
     </tr>`).join("");
+  const meta = [[t("Last wake"), last]];
+  if (s.awake && s.awake_since) meta.push([t("Awake since"), `${fmtClockShort(s.awake_since)} (${ago(s.awake_since)})`]);
+  if (s.auto_sleep_minutes) {
+    let txt = !s.switches.auto_sleep ? t("off")
+      : s.awake && s.sleep_in != null && !s.keep_awake_until
+        ? t("in {n} min (idle {i} min)", { n: Math.ceil(s.sleep_in / 60), i: Math.floor(s.idle_seconds / 60) })
+        : t("after {n} min idle", { n: s.auto_sleep_minutes });
+    meta.push([t("Auto-sleep"), txt]);
+  }
+  if (s.keep_awake_until) {
+    const forever = s.keep_awake_until - Date.now() / 1000 > 86400 * 365;
+    meta.push([t("Keep awake"), forever ? t("Until switched off") : t("Kept awake until {t}", { t: fmtClockShort(s.keep_awake_until) })]);
+  }
+  if (s.wake_schedule.length) meta.push([t("Scheduled wake"), `${esc(s.wake_schedule.join(", "))}${s.switches.wake_schedule ? (s.next_wake ? ` · <span class="muted">${t("Next scheduled wake")}: ${fmtTime(s.next_wake)}</span>` : "") : ` · ${t("off")}`}`]);
+  if (s.quiet_hours) meta.push([t("Quiet hours"), `${esc(s.quiet_hours)}${s.switches.quiet_hours ? "" : ` · ${t("off")}`}`]);
+  if (s.depends_on.length) meta.push([t("Depends on"), esc(s.depends_on.join(", "))]);
+  if (s.needed_by.length) meta.push([t("Needed by"), esc(s.needed_by.join(", "))]);
+  if (s.cooldown_left > 0) meta.push([t("Cooldown"), t("{n}s left (no new packets)", { n: s.cooldown_left })]);
+  if (s.waiting > 0) meta.push([t("Waiting"), t("{n} request(s) held", { n: s.waiting })]);
+
+  const switches = [];
+  if (s.auto_sleep_minutes) switches.push(["auto_sleep", t("Auto-sleep")]);
+  if (s.wake_schedule.length) switches.push(["wake_schedule", t("Scheduled wake")]);
+  if (s.quiet_hours) switches.push(["quiet_hours", t("Quiet hours")]);
+  const switchHtml = switches.map(([f, label]) =>
+    `<label class="toggle"><input type="checkbox" data-switch="${f}" data-server="${esc(s.key)}" ${s.switches[f] ? "checked" : ""}><span></span>${esc(label)}</label>`).join("");
+  const keep = s.keep_awake_until
+    ? `<button class="small ghost" data-keep="0" data-server="${esc(s.key)}">${t("Stop keeping awake")}</button>`
+    : `<select class="small-select" data-keep-select="${esc(s.key)}"><option value="">${t("Keep awake")}…</option>
+        <option value="1">${t("1 hour")}</option><option value="3">${t("3 hours")}</option><option value="8">${t("8 hours")}</option>
+        <option value="-1">${t("Until switched off")}</option></select>`;
+  const actions = `<div class="row-wrap actions">${keep}${s.can_sleep ? `<button class="small ghost" data-sleep="${esc(s.key)}" data-name="${esc(s.name)}" ${s.awake ? "" : "disabled"}>${t("Sleep now")}</button>` : ""}${switchHtml}</div>`;
   return `<div class="card server-card">
     <div class="head"><div><div class="name">${esc(s.name)}</div><div class="muted mono">${esc(s.ip)} · ${esc(s.mac)}</div></div>${badge}</div>
-    <dl class="meta"><dt>${t("Last wake")}</dt><dd>${last}</dd>
-      ${s.quiet_hours ? `<dt>${t("Quiet hours")}</dt><dd>${esc(s.quiet_hours)}</dd>` : ""}
-      ${s.cooldown_left > 0 ? `<dt>${t("Cooldown")}</dt><dd>${t("{n}s left (no new packets)", { n: s.cooldown_left })}</dd>` : ""}
-      ${s.waiting > 0 ? `<dt>${t("Waiting")}</dt><dd>${t("{n} request(s) held", { n: s.waiting })}</dd>` : ""}</dl>
+    <dl class="meta">${meta.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    ${actions}
     <table class="table"><tbody>${rows}</tbody></table></div>`;
+}
+
+function hoursSince(ts) { return ts ? Math.floor((Date.now() / 1000 - ts) / 3600) : 0; }
+const fmtClockShort = (ts) => new Date(ts * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+
+function bindServerActions(root) {
+  $$("[data-sleep]", root).forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(t("Put {name} to sleep now?", { name: b.dataset.name }))) return;
+    b.disabled = true;
+    try { await api(`server/${encodeURIComponent(b.dataset.sleep)}/sleep`, { method: "POST" }); toast(t("Sleep command sent")); }
+    catch (err) { toast(err.message); }
+    setTimeout(loadOverview, 800);
+  }));
+  $$("[data-keep-select]", root).forEach((sel) => sel.addEventListener("change", () => {
+    if (sel.value) keepAwake(sel.dataset.keepSelect, Number(sel.value));
+  }));
+  $$("[data-keep]", root).forEach((b) => b.addEventListener("click", () => keepAwake(b.dataset.server, 0)));
+  $$("[data-switch]", root).forEach((c) => c.addEventListener("change", async () => {
+    try { await api(`server/${encodeURIComponent(c.dataset.server)}/switch`, { method: "POST", body: { flag: c.dataset.switch, enabled: c.checked } }); toast(t("Saved")); }
+    catch (err) { toast(err.message); c.checked = !c.checked; }
+    loadOverview();
+  }));
+}
+
+async function keepAwake(key, hours) {
+  try { await api(`server/${encodeURIComponent(key)}/keep-awake`, { method: "POST", body: { hours } }); toast(t("Saved")); }
+  catch (err) { toast(err.message); }
+  loadOverview();
 }
 
 async function wakeService(key, btn) {
@@ -441,8 +629,8 @@ async function loadHistory(reset) {
   let d;
   try { d = await api("events?" + q); } catch (_) { return; }
   if (reset) {
+    await fillServiceFilter();
     $("#history").innerHTML = `<thead><tr><th>${t("Time")}</th><th>${t("Event")}</th><th>${t("Service")}</th><th>${t("Request")}</th><th>${t("Details")}</th><th></th></tr></thead><tbody></tbody>`;
-    fillServiceFilter();
   }
   const body = $("#history tbody");
   if (!d.events.length && reset) body.innerHTML = `<tr><td colspan="6" class="muted">${t("No events.")}</td></tr>`;
@@ -470,21 +658,34 @@ function eventRow(e) {
   } else if (e.kind === "rejected") {
     ev = `<span class="badge bad">${t("unknown host")}</span>`;
     if (e.proxy) details.push(t("from proxy {ip}", { ip: esc(e.proxy_name || e.proxy) }));
+  } else if (e.kind === "sleep") {
+    ev = e.status === "ok" ? `<span class="badge quiet">${t("went to sleep")}</span>` : `<span class="badge bad">${t("sleep failed")}</span>`;
+    details.push(t("via {source}", { source: esc(t(e.source)) }));
+    if (e.reason) details.push(esc(e.reason));
+  } else if (e.kind === "power") {
+    ev = e.status === "up" ? `<span class="badge up">${t("came up")}</span>` : `<span class="badge down">${t("went down")}</span>`;
+  } else if (e.kind === "warning") {
+    ev = `<span class="badge bad">${t("warning")}</span>`;
+    details.push(esc(e.reason));
   } else {
     ev = `<span class="badge down">${t("config")}</span>`;
     details.push(esc(e.reason));
   }
   const req = e.host || e.path ? `<div class="mono">${esc(e.host)}${esc(e.path || "")}</div><div class="muted small mono">${esc(e.user_agent || "")}</div>` : "";
-  return `<tr><td>${fmtTime(e.ts)}</td><td>${ev}</td><td>${esc(e.service || "")}</td>
+  return `<tr><td>${fmtTime(e.ts)}</td><td>${ev}</td><td>${esc(e.service || serverName(e.server))}</td>
     <td>${req}</td><td class="small">${details.join(" · ")}</td>
     <td>${e.kind === "wake" && e.source === "request" ? ignoreButtons(e.path, e.user_agent) : ""}</td></tr>`;
 }
+
+let serverNames = {};
+const serverName = (k) => serverNames[k] || k || "";
 
 async function fillServiceFilter() {
   if (servicesForFilter.length) return;
   try {
     const d = await api("overview");
     servicesForFilter = d.servers.flatMap((s) => s.services.map((v) => [v.key, `${v.name} (${s.name})`]));
+    d.servers.forEach((s) => { serverNames[s.key] = s.name; });
     const sel = $("#histService"), cur = sel.value;
     sel.innerHTML = `<option value="">${esc(t("All services"))}</option>` +
       servicesForFilter.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("");
@@ -495,6 +696,103 @@ $("#histKind").addEventListener("change", () => loadHistory(true));
 $("#histService").addEventListener("change", () => loadHistory(true));
 $("#histRefresh").addEventListener("click", () => loadHistory(true));
 $("#histMore").addEventListener("click", () => loadHistory(false));
+
+// ---------------------------------------------------------- statistics ----
+let statsDays = 30;
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const fmtDay = (iso, long) => new Date(iso + "T12:00:00").toLocaleDateString(locale(), long
+  ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "numeric" });
+const fmtBytes = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+
+async function loadStats() {
+  let d;
+  try { d = await api("charts?days=" + statsDays); } catch (err) { $("#charts").innerHTML = `<div class="notice warn">${esc(err.message)}</div>`; return; }
+  const keys = Object.keys(d.servers).filter((k) => k);
+  const color = (i) => Charts.seriesColor(i);
+  const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+  const asTable = $("#statsTable").checked;
+  const cards = [];
+  const card = (title, body, note = "") => cards.push(`<div class="card chart-card"><h3>${esc(title)}</h3>${note ? `<p class="muted small">${note}</p>` : ""}<div class="chart-body"></div></div>`) && body;
+  const bodies = [];
+
+  // 1. wakes per day (status colors: success / timeout)
+  const ok = d.days.map((_, i) => sum(keys.map((k) => d.servers[k].wakes_ok[i])));
+  const to = d.days.map((_, i) => sum(keys.map((k) => d.servers[k].wakes_timeout[i])));
+  const wakeSeries = [{ name: t("Successful"), color: "var(--ok)", values: ok }, { name: t("Timeouts"), color: "var(--bad)", values: to }];
+  card(t("Wakes per day"));
+  bodies.push(asTable
+    ? Charts.table([t("Day"), t("Successful"), t("Timeouts")], d.days.map((x, i) => [fmtDay(x, true), ok[i], to[i]]))
+    : [Charts.legend(wakeSeries), Charts.bars(d.days, wakeSeries, { fmtLabel: fmtDay })]);
+
+  // 2. awake hours per day, one series per server
+  const awake = keys.map((k, i) => ({ name: d.names[k], color: color(i), values: d.servers[k].awake_hours }));
+  const anyAwake = awake.some((s) => sum(s.values) > 0);
+  card(t("Awake hours per day"), null, anyAwake ? "" : t("Awake hours are recorded from now on (every 30 s)."));
+  bodies.push(asTable
+    ? Charts.table([t("Day"), ...awake.map((s) => s.name)], d.days.map((x, i) => [fmtDay(x, true), ...awake.map((s) => s.values[i].toFixed(1))]))
+    : [Charts.legend(awake), Charts.bars(d.days, awake, { fmt: (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1)), fmtLabel: fmtDay, unit: " h" })]);
+
+  // 3. boot time per wake
+  const now = Date.now() / 1000, since = now - statsDays * 86400;
+  const boots = keys.map((k, i) => ({ name: d.names[k], color: color(i), points: d.servers[k].boots }));
+  card(t("Boot time per wake"));
+  bodies.push(asTable
+    ? Charts.table([t("Time"), t("Server"), "s"], boots.flatMap((s) => s.points.map((p) => [fmtTime(p[0]), s.name, p[1]])))
+    : (boots.some((s) => s.points.length) ? [Charts.legend(boots), Charts.dots(boots, since, now, { unit: " s", fmtTime: fmtTime })] : `<p class="muted">${t("No data in this period yet.")}</p>`));
+
+  // 4. when wakes happen (weekday × hour)
+  card(t("When wakes happen"));
+  const dn = DAY_NAMES.map((x) => t(x));
+  bodies.push(asTable
+    ? Charts.table([t("Day"), ...Array.from({ length: 24 }, (_, h) => String(h))], d.by_hour.map((r, i) => [dn[i], ...r]))
+    : Charts.heatmap(d.by_hour, dn, { label: (n) => t("{n} wakes", { n }) }));
+
+  // 5. triggers and suppressed polling
+  const src = Object.entries(d.sources).sort((a, b) => b[1] - a[1]);
+  card(t("Wake triggers"));
+  bodies.push(src.length ? Charts.table([t("Source"), t("Wakes")], src.map(([k, n]) => [t(k), n])) : `<p class="muted">${t("No data in this period yet.")}</p>`);
+  card(t("Suppressed requests per day"));
+  const supp = [{ name: t("Suppressed"), color: "var(--series-1)", values: d.suppressed }];
+  bodies.push(asTable
+    ? Charts.table([t("Day"), t("Suppressed")], d.days.map((x, i) => [fmtDay(x, true), d.suppressed[i]]))
+    : Charts.bars(d.days, supp, { fmtLabel: fmtDay }));
+
+  Charts.hideTip();
+  $("#charts").innerHTML = cards.join("");
+  $$("#charts .chart-body").forEach((el, i) => {
+    const b = bodies[i];
+    (Array.isArray(b) ? b : [b]).forEach((part) => {
+      if (typeof part === "string") el.insertAdjacentHTML("beforeend", part); else el.appendChild(part);
+    });
+  });
+  loadStorage();
+}
+
+async function loadStorage() {
+  try {
+    const i = await api("history/info");
+    const limits = [i.retention_days ? t("kept {d} days", { d: i.retention_days }) : t("no time limit"),
+      i.max_size_mb ? t("max. {mb} MB", { mb: i.max_size_mb }) : t("no size limit")];
+    $("#storageInfo").innerHTML = `${esc(t("{rows} entries · {size} · oldest {date}", {
+      rows: i.rows, size: fmtBytes(i.size_bytes), date: i.oldest ? new Date(i.oldest * 1000).toLocaleDateString(locale()) : "–" }))}<br>
+      <span class="muted">${esc(limits.join(" · "))}${i.path ? ` · <span class="mono">${esc(i.path)}</span>` : ""}</span>`;
+  } catch (_) { /* ignore */ }
+}
+
+$$("#statsRange button").forEach((b) => b.addEventListener("click", () => {
+  statsDays = Number(b.dataset.days);
+  $$("#statsRange button").forEach((o) => o.classList.toggle("active", o === b));
+  loadStats();
+}));
+$("#statsTable").addEventListener("change", loadStats);
+$("#clearHistory").addEventListener("click", async () => {
+  if (!confirm(t("Delete these history entries?"))) return;
+  try {
+    const d = await api("history/clear", { method: "POST", body: { kind: $("#clearKind").value || null } });
+    toast(t("{n} entries deleted", { n: d.removed }));
+    loadStats();
+  } catch (err) { toast(err.message); }
+});
 
 // ---------------------------------------------------------------- logs ----
 const LEVELS = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
@@ -550,6 +848,28 @@ function renderConfig(cfg) {
   $("#targets").innerHTML = "";
   (n.targets || []).forEach((tg) => $("#targets").appendChild(targetRow(tg)));
   $("#notifyResult").textContent = "";
+  const ha = cfg.homeassistant || {};
+  $("#haUrl").value = ha.url || ""; $("#haToken").value = ha.token || ""; $("#haResult").textContent = "";
+  const mq = cfg.mqtt || {};
+  $("#mqttEnabled").checked = !!mq.enabled && !!mq.host;
+  $("#mqttHost").value = mq.host || ""; $("#mqttPort").value = mq.port || ""; $("#mqttUser").value = mq.username || "";
+  $("#mqttPassword").value = mq.password || ""; $("#mqttTls").checked = !!mq.tls;
+  $("#mqttPrefix").value = mq.discovery_prefix || ""; $("#mqttBase").value = mq.base_topic || "";
+  $("#mqttResult").textContent = "";
+  const h = cfg.history || {};
+  $("#histDays").value = h.retention_days ?? 90; $("#histSize").value = h.max_size_mb ?? 0;
+}
+
+function collectGlobal() {
+  const num = (id) => ($(id).value.trim() === "" ? undefined : Number($(id).value));
+  const mqtt = { enabled: $("#mqttEnabled").checked, host: $("#mqttHost").value.trim(), port: num("#mqttPort"),
+    username: $("#mqttUser").value.trim(), password: $("#mqttPassword").value, tls: $("#mqttTls").checked,
+    discovery_prefix: $("#mqttPrefix").value.trim(), base_topic: $("#mqttBase").value.trim() };
+  return {
+    homeassistant: { url: $("#haUrl").value.trim(), token: $("#haToken").value.trim() },
+    mqtt,
+    history: { retention_days: num("#histDays") ?? 90, max_size_mb: num("#histSize") ?? 0 },
+  };
 }
 
 function targetRow(tg = {}) {
@@ -577,8 +897,25 @@ function serverForm(key, s) {
   const node = $("#serverTpl").content.firstElementChild.cloneNode(true);
   translateTree(node);
   const set = (f, v) => { const i = $(`[data-f="${f}"]`, node); if (i) i.value = v ?? ""; };
-  set("key", key); set("name", s.name); set("mac", s.mac); set("ip", s.ip); set("quiet_hours", s.quiet_hours);
+  set("key", key); set("name", s.name); set("mac", s.mac); set("ip", s.ip);
+  set("quiet_hours", (s.quiet_hours || []).join("\n"));
+  set("wake_schedule", (s.wake_schedule || []).join("\n"));
+  set("depends_on", (s.depends_on || []).join(", "));
+  set("awake_warning_hours", s.awake_warning_hours || "");
+  set("auto_sleep.idle_minutes", (s.auto_sleep || {}).idle_minutes || "");
+  set("wake_method", s.wake_method || "wol");
+  ["service", "entity_id"].forEach((f) => set("ha_wake." + f, (s.ha_wake || {})[f]));
+  SLEEP_FIELDS.forEach((f) => set("sleep." + f, (s.sleep || {})[f]));
   SERVER_FIELDS.forEach((f) => { set(f, s[f]); $(`[data-f="${f}"]`, node).placeholder = defaults[f] ?? ""; });
+  const syncPower = () => {
+    const m = $('[data-f="sleep.method"]', node).value;
+    $$(".sleep-opts", node).forEach((g) => g.classList.toggle("hidden", g.dataset.for !== m));
+    const ha = $('[data-f="wake_method"]', node).value !== "wol";
+    $$(".ha-wake", node).forEach((g) => g.classList.toggle("hidden", !ha));
+  };
+  $('[data-f="sleep.method"]', node).addEventListener("change", syncPower);
+  $('[data-f="wake_method"]', node).addEventListener("change", syncPower);
+  syncPower();
   const title = $(".server-title", node);
   title.dataset.dyn = "";
   title.textContent = s.name || key || t("New server");
@@ -600,9 +937,34 @@ function serviceRow(key, v) {
     <td><input data-s="name" value="${esc(v.name || "")}"></td>
     <td><input data-s="port" type="number" min="1" max="65535" required value="${esc(v.port || "")}" style="width:90px"></td>
     <td><input data-s="hosts" value="${esc((v.hosts || []).join(", "))}" placeholder="jellyfin.example.com"></td>
+    <td><input data-s="health_path" value="${esc(v.health_path || "")}" placeholder="/health" style="width:110px"></td>
     <td><button type="button" class="small ghost danger">${t("Remove")}</button></td>`;
   $("button", tr).addEventListener("click", () => tr.remove());
   return tr;
+}
+
+const SLEEP_FIELDS = ["method", "user", "port", "key", "command", "url", "token", "service", "entity_id"];
+const SLEEP_BY_METHOD = { ssh: ["user", "port", "key", "command"], webhook: ["url", "token"], homeassistant: ["service", "entity_id"] };
+const splitLines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
+
+function serverOptions(node, s) {
+  const val = (f) => $(`[data-f="${f}"]`, node).value.trim();
+  s.quiet_hours = splitLines($('[data-f="quiet_hours"]', node).value);
+  s.wake_schedule = splitLines($('[data-f="wake_schedule"]', node).value);
+  s.depends_on = val("depends_on").split(/[\s,]+/).map((x) => x.toLowerCase()).filter(Boolean);
+  if (val("awake_warning_hours")) s.awake_warning_hours = Number(val("awake_warning_hours"));
+  if (val("auto_sleep.idle_minutes")) s.auto_sleep = { idle_minutes: Number(val("auto_sleep.idle_minutes")) };
+  s.wake_method = val("wake_method") || "wol";
+  if (s.wake_method !== "wol") s.ha_wake = { service: val("ha_wake.service"), entity_id: val("ha_wake.entity_id") };
+  const method = val("sleep.method");
+  if (method) {
+    s.sleep = { method };
+    SLEEP_BY_METHOD[method].forEach((f) => {
+      const v = val("sleep." + f);
+      if (v !== "") s.sleep[f] = f === "port" ? Number(v) : v;
+    });
+  }
+  return s;
 }
 
 function collectConfig() {
@@ -611,8 +973,7 @@ function collectConfig() {
     const val = (f) => $(`[data-f="${f}"]`, node).value.trim();
     const key = val("key").toLowerCase();
     if (servers[key]) throw new Error(t("Server key \"{key}\" is used twice", { key }));
-    const s = { name: val("name") || key, mac: val("mac"), ip: val("ip") };
-    if (val("quiet_hours")) s.quiet_hours = val("quiet_hours");
+    const s = serverOptions(node, { name: val("name") || key, mac: val("mac"), ip: val("ip") });
     SERVER_FIELDS.forEach((f) => {
       const v = val(f);
       if (v !== "") s[f] = NUMERIC.has(f) ? Number(v) : v;
@@ -622,7 +983,8 @@ function collectConfig() {
       const g = (f) => $(`[data-s="${f}"]`, tr).value.trim();
       const k = g("key").toLowerCase();
       if (!k) return;
-      s.services[k] = { name: g("name") || k, port: Number(g("port")), hosts: g("hosts").split(/[\s,]+/).filter(Boolean) };
+      s.services[k] = { name: g("name") || k, port: Number(g("port")), hosts: g("hosts").split(/[\s,]+/).filter(Boolean),
+        health_path: g("health_path") };
     });
     servers[key] = s;
   });
@@ -637,6 +999,7 @@ function collectConfig() {
     forward_auth: { ignore_wake_paths: lines("#ignorePaths"), ignore_wake_user_agents: lines("#ignoreUAs"), waiting_page: $("#waitingPage").checked },
     proxies,
     notifications: collectNotifications(),
+    ...collectGlobal(),
   };
 }
 
@@ -646,7 +1009,7 @@ function serverFromForm(node) {
   SERVER_FIELDS.forEach((f) => { const v = val(f); if (v !== "") s[f] = NUMERIC.has(f) ? Number(v) : v; });
   $$(".services-table tbody tr", node).forEach((tr) => {
     const g = (f) => $(`[data-s="${f}"]`, tr).value.trim();
-    if (g("key") && g("port")) s.services[g("key").toLowerCase()] = { name: g("name"), port: Number(g("port")) };
+    if (g("key") && g("port")) s.services[g("key").toLowerCase()] = { name: g("name"), port: Number(g("port")), health_path: g("health_path") };
   });
   return s;
 }
@@ -678,6 +1041,17 @@ $("#testNotify").addEventListener("click", async (e) => {
   }
   e.target.disabled = false;
 });
+
+async function testConnection(btn, out, path) {
+  btn.disabled = true; out.textContent = t("Testing…");
+  try {
+    const d = await api(path, { method: "POST", body: collectGlobal() });
+    out.innerHTML = `<span class="ok-text">${esc(t(d.message || "Connected"))}</span>`;
+  } catch (err) { out.innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+  btn.disabled = false;
+}
+$("#testHa").addEventListener("click", (e) => testConnection(e.target, $("#haResult"), "test/homeassistant"));
+$("#testMqtt").addEventListener("click", (e) => testConnection(e.target, $("#mqttResult"), "test/mqtt"));
 
 // YAML view
 let settingsMode = "form";
@@ -755,10 +1129,21 @@ applyPrefs();
   try {
     const d = await api("session");
     if (!d.enabled) throw new Error("Dashboard disabled");
-    d.authenticated ? showMain() : showLogin();
+    sessionInfo = d;
+    $("#ssoUser").textContent = d.user || "";
+    $("#logout").classList.toggle("hidden", !!d.sso && !d.logout_url);
+    $("#ssoRetry").classList.toggle("hidden", d.password);
+    $("#password").classList.toggle("hidden", !d.password);
+    $("#loginForm button[type=submit]").classList.toggle("hidden", !d.password);
+    d.authenticated ? showMain() : showLogin(d.password ? undefined : t("Password login is off – sign in through your SSO portal."));
   } catch (err) {
     const disabled = /disabled/i.test(err.message);
     showLogin(disabled ? t("The dashboard is disabled. Set DASHBOARD_PASSWORD to enable it.") : err.message);
     $("#loginForm button").disabled = disabled;
   }
 })();
+
+// Installable app: the service worker only caches the page shell, never API data.
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* not critical */ });
+}

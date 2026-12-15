@@ -273,4 +273,5 @@ notifications:
     assert written["servers"]["media-server"]["quiet_hours"] == "01:00-07:00"
     assert written["forward_auth"]["waiting_page"] is False
     live = app.config["STATE"].cfg
-    assert live.servers["media-server"].quiet_hours == (60, 420) and live.waiting_page is False
+    assert wake.format_quiet_hours(live.servers["media-server"].quiet_hours) == "01:00-07:00"
+    assert live.waiting_page is False
