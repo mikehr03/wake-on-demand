@@ -8,6 +8,7 @@ services:
     network_mode: host
     environment:
       - LOG_LEVEL=INFO
+      - TZ=Europe/Berlin   # used for quiet hours
       # Enables the web dashboard on port 8081 (DASHBOARD_PORT). Pick a strong password.
       - DASHBOARD_PASSWORD=change-me
       # - WAKE_API_TOKEN=change-me

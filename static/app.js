@@ -143,6 +143,47 @@ const DE = {
   "Remove this server and its services?": "Diesen Server samt Services entfernen?",
   "Server key \"{key}\" is used twice": "Server-Schlüssel „{key}“ ist doppelt vergeben",
   "Saved and applied – no restart needed": "Gespeichert und übernommen – kein Neustart nötig",
+  // QoL additions
+  "Form": "Formular",
+  "YAML": "YAML",
+  "Show a waiting page to browsers while a server wakes": "Browsern beim Aufwecken eine Warteseite zeigen",
+  "Browsers get a page that reloads itself until the service is up, instead of a blank page that loads for minutes. Apps keep the old behaviour (the request is held).":
+    "Browser bekommen eine Seite, die sich selbst neu lädt, bis der Service da ist – statt einer leeren Seite, die minutenlang lädt. Apps behalten das bisherige Verhalten (die Anfrage wird gehalten).",
+  "Proxy names": "Proxy-Namen",
+  "Name the reverse proxies that ask wake-on-demand, so the history shows where a request came from. One per line:":
+    "Benenne die Reverse Proxys, die wake-on-demand fragen – dann zeigt der Verlauf, woher eine Anfrage kam. Eine pro Zeile:",
+  "Notifications": "Benachrichtigungen",
+  "Wake started": "Wake gestartet",
+  "Server is up": "Server ist wach",
+  "Server did not wake": "Server ist nicht aufgewacht",
+  "Unknown host": "Unbekannter Host",
+  "Language": "Sprache",
+  "Type": "Typ",
+  "URL": "URL",
+  "Token (optional)": "Token (optional)",
+  "ntfy: topic URL, e.g. https://ntfy.sh/my-topic · Gotify: server URL + app token · Discord: webhook URL · Webhook: any URL that accepts JSON (e.g. a Home Assistant webhook).":
+    "ntfy: Topic-URL, z. B. https://ntfy.sh/mein-topic · Gotify: Server-URL + App-Token · Discord: Webhook-URL · Webhook: jede URL, die JSON annimmt (z. B. ein Home-Assistant-Webhook).",
+  "+ Add target": "+ Ziel hinzufügen",
+  "Send test notification": "Test-Benachrichtigung senden",
+  "Sending…": "Sende…",
+  "Test notification sent": "Test-Benachrichtigung gesendet",
+  "failed": "fehlgeschlagen",
+  "Test": "Testen",
+  "Sends one magic packet and checks the service ports": "Sendet ein Magic Packet und prüft die Service-Ports",
+  "Testing…": "Teste…",
+  "Magic packet sent.": "Magic Packet gesendet.",
+  "Packet error: {e}": "Paket-Fehler: {e}",
+  "No services to check.": "Keine Services zum Prüfen.",
+  "Quiet hours": "Ruhezeiten",
+  "No automatic wakes in this time window (server time). \"Wake now\" in the dashboard still works.":
+    "In diesem Zeitfenster keine automatischen Wakes (Serverzeit). „Jetzt wecken“ im Dashboard geht trotzdem.",
+  "Quiet hours active": "Ruhezeit aktiv",
+  "The config file as it is on disk, comments included. Saving validates it first. The API token is masked.":
+    "Die Config-Datei wie sie auf der Platte liegt, inklusive Kommentaren. Beim Speichern wird sie zuerst geprüft. Der API-Token ist maskiert.",
+  "Export": "Exportieren",
+  "Import": "Importieren",
+  "Imported – check and save": "Importiert – prüfen und speichern",
+  "quiet hours": "Ruhezeit",
 };
 
 let lang = localStorage.getItem("wod-lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
@@ -296,7 +337,7 @@ function switchTab(tab) {
   if (tab === "overview") { loadOverview(); overviewTimer = setInterval(loadOverview, 5000); }
   if (tab === "history") loadHistory(true);
   if (tab === "logs") { renderLogs(); pollLogs(); logTimer = setInterval(pollLogs, 2000); }
-  if (tab === "settings") loadSettings();
+  if (tab === "settings") setSettingsMode(settingsMode);
 }
 $$("nav button").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
@@ -337,6 +378,7 @@ async function loadOverview() {
 function serverCard(s) {
   let badge;
   if (s.waiting > 0) badge = `<span class="badge waking">${t("Waking…")}</span>`;
+  else if (!s.awake && s.in_quiet_hours) badge = `<span class="badge quiet">${t("Quiet hours active")}</span>`;
   else if (s.awake) badge = `<span class="badge up">${t("Awake")}</span>`;
   else badge = `<span class="badge down">${t("Asleep")}</span>`;
   const lw = s.last_wake;
@@ -356,6 +398,7 @@ function serverCard(s) {
   return `<div class="card server-card">
     <div class="head"><div><div class="name">${esc(s.name)}</div><div class="muted mono">${esc(s.ip)} · ${esc(s.mac)}</div></div>${badge}</div>
     <dl class="meta"><dt>${t("Last wake")}</dt><dd>${last}</dd>
+      ${s.quiet_hours ? `<dt>${t("Quiet hours")}</dt><dd>${esc(s.quiet_hours)}</dd>` : ""}
       ${s.cooldown_left > 0 ? `<dt>${t("Cooldown")}</dt><dd>${t("{n}s left (no new packets)", { n: s.cooldown_left })}</dd>` : ""}
       ${s.waiting > 0 ? `<dt>${t("Waiting")}</dt><dd>${t("{n} request(s) held", { n: s.waiting })}</dd>` : ""}</dl>
     <table class="table"><tbody>${rows}</tbody></table></div>`;
@@ -419,14 +462,14 @@ function eventRow(e) {
     ev = `<span class="badge ${cls}">${esc(txt)}</span>`;
     details.push(t("via {source}", { source: esc(t(e.source)) }));
     if (e.client) details.push(t("client {ip}", { ip: esc(e.client) }));
-    if (e.proxy) details.push(t("proxy {ip}", { ip: esc(e.proxy) }));
+    if (e.proxy) details.push(t("proxy {ip}", { ip: esc(e.proxy_name || e.proxy) }));
   } else if (e.kind === "suppressed") {
     ev = `<span class="badge down">${t("suppressed")}${e.count > 1 ? " ×" + e.count : ""}</span>`;
-    details.push(t("rule: {rule}", { rule: esc(e.reason) }));
+    details.push(t("rule: {rule}", { rule: esc(t(e.reason)) }));
     if (e.count > 1) details.push(t("last {ago}", { ago: ago(e.last_ts) }));
   } else if (e.kind === "rejected") {
     ev = `<span class="badge bad">${t("unknown host")}</span>`;
-    if (e.proxy) details.push(t("from proxy {ip}", { ip: esc(e.proxy) }));
+    if (e.proxy) details.push(t("from proxy {ip}", { ip: esc(e.proxy_name || e.proxy) }));
   } else {
     ev = `<span class="badge down">${t("config")}</span>`;
     details.push(esc(e.reason));
@@ -499,13 +542,42 @@ function renderConfig(cfg) {
   Object.entries(cfg.servers || {}).forEach(([key, s]) => holder.appendChild(serverForm(key, s)));
   $("#ignorePaths").value = (cfg.forward_auth.ignore_wake_paths || []).join("\n");
   $("#ignoreUAs").value = (cfg.forward_auth.ignore_wake_user_agents || []).join("\n");
+  $("#waitingPage").checked = cfg.forward_auth.waiting_page !== false;
+  $("#proxies").value = Object.entries(cfg.proxies || {}).map(([ip, name]) => `${ip} = ${name}`).join("\n");
+  const n = cfg.notifications || {};
+  $$("[data-n]").forEach((c) => { c.checked = !!n[c.dataset.n]; });
+  $("#notifyLang").value = (n.targets || []).length ? (n.language || "en") : lang;
+  $("#targets").innerHTML = "";
+  (n.targets || []).forEach((tg) => $("#targets").appendChild(targetRow(tg)));
+  $("#notifyResult").textContent = "";
+}
+
+function targetRow(tg = {}) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><select data-t="type">${["ntfy", "gotify", "discord", "webhook"].map((x) =>
+      `<option value="${x}" ${tg.type === x ? "selected" : ""}>${x}</option>`).join("")}</select></td>
+    <td><input data-t="url" value="${esc(tg.url || "")}" placeholder="https://ntfy.sh/my-topic"></td>
+    <td><input data-t="token" value="${esc(tg.token || "")}" autocomplete="off"></td>
+    <td><button type="button" class="small ghost danger">${t("Remove")}</button></td>`;
+  $("button", tr).addEventListener("click", () => tr.remove());
+  return tr;
+}
+
+function collectNotifications() {
+  const n = { language: $("#notifyLang").value, targets: [] };
+  $$("[data-n]").forEach((c) => { n[c.dataset.n] = c.checked; });
+  $$("#targets tr").forEach((tr) => {
+    const g = (f) => $(`[data-t="${f}"]`, tr).value.trim();
+    if (g("url")) n.targets.push({ type: g("type"), url: g("url"), token: g("token") });
+  });
+  return n;
 }
 
 function serverForm(key, s) {
   const node = $("#serverTpl").content.firstElementChild.cloneNode(true);
   translateTree(node);
   const set = (f, v) => { const i = $(`[data-f="${f}"]`, node); if (i) i.value = v ?? ""; };
-  set("key", key); set("name", s.name); set("mac", s.mac); set("ip", s.ip);
+  set("key", key); set("name", s.name); set("mac", s.mac); set("ip", s.ip); set("quiet_hours", s.quiet_hours);
   SERVER_FIELDS.forEach((f) => { set(f, s[f]); $(`[data-f="${f}"]`, node).placeholder = defaults[f] ?? ""; });
   const title = $(".server-title", node);
   title.dataset.dyn = "";
@@ -514,6 +586,7 @@ function serverForm(key, s) {
   const tbody = $(".services-table tbody", node);
   Object.entries(s.services || {}).forEach(([k, v]) => tbody.appendChild(serviceRow(k, v)));
   $(".add-service", node).addEventListener("click", () => tbody.appendChild(serviceRow("", { hosts: [] })));
+  $(".test-server", node).addEventListener("click", (e) => testServer(node, e.target));
   $(".remove-server", node).addEventListener("click", () => {
     if ($$(".server-form").length <= 1) { toast(t("At least one server is required")); return; }
     if (confirm(t("Remove this server and its services?"))) node.remove();
@@ -539,6 +612,7 @@ function collectConfig() {
     const key = val("key").toLowerCase();
     if (servers[key]) throw new Error(t("Server key \"{key}\" is used twice", { key }));
     const s = { name: val("name") || key, mac: val("mac"), ip: val("ip") };
+    if (val("quiet_hours")) s.quiet_hours = val("quiet_hours");
     SERVER_FIELDS.forEach((f) => {
       const v = val(f);
       if (v !== "") s[f] = NUMERIC.has(f) ? Number(v) : v;
@@ -553,8 +627,102 @@ function collectConfig() {
     servers[key] = s;
   });
   const lines = (id) => $(id).value.split("\n").map((x) => x.trim()).filter(Boolean);
-  return { servers, forward_auth: { ignore_wake_paths: lines("#ignorePaths"), ignore_wake_user_agents: lines("#ignoreUAs") } };
+  const proxies = {};
+  lines("#proxies").forEach((l) => {
+    const i = l.indexOf("=");
+    if (i > 0) proxies[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+  });
+  return {
+    servers,
+    forward_auth: { ignore_wake_paths: lines("#ignorePaths"), ignore_wake_user_agents: lines("#ignoreUAs"), waiting_page: $("#waitingPage").checked },
+    proxies,
+    notifications: collectNotifications(),
+  };
 }
+
+function serverFromForm(node) {
+  const val = (f) => $(`[data-f="${f}"]`, node).value.trim();
+  const s = { name: val("name"), mac: val("mac"), ip: val("ip"), services: {} };
+  SERVER_FIELDS.forEach((f) => { const v = val(f); if (v !== "") s[f] = NUMERIC.has(f) ? Number(v) : v; });
+  $$(".services-table tbody tr", node).forEach((tr) => {
+    const g = (f) => $(`[data-s="${f}"]`, tr).value.trim();
+    if (g("key") && g("port")) s.services[g("key").toLowerCase()] = { name: g("name"), port: Number(g("port")) };
+  });
+  return s;
+}
+
+async function testServer(node, btn) {
+  const out = $(".test-result", node);
+  btn.disabled = true; out.textContent = t("Testing…");
+  try {
+    const d = await api("test/server", { method: "POST", body: { server: serverFromForm(node) } });
+    const parts = [d.packet === "sent" ? `<span class="ok-text">${t("Magic packet sent.")}</span>` : `<span class="error">${esc(t("Packet error: {e}", { e: d.packet }))}</span>`];
+    parts.push(d.services.length
+      ? d.services.map((v) => `${esc(v.key)}:${v.port} ${v.reachable ? `<span class="badge up">${t("up")}</span>` : `<span class="badge down">${t("down")}</span>`}`).join(" &nbsp; ")
+      : t("No services to check."));
+    out.innerHTML = parts.join("<br>");
+  } catch (err) { out.innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+  btn.disabled = false;
+}
+
+$("#addTarget").addEventListener("click", () => $("#targets").appendChild(targetRow({ type: "ntfy" })));
+$("#testNotify").addEventListener("click", async (e) => {
+  const out = $("#notifyResult");
+  e.target.disabled = true; out.textContent = t("Sending…");
+  try {
+    const d = await api("test/notify", { method: "POST", body: { notifications: collectNotifications() } });
+    out.innerHTML = `<span class="ok-text">${t("Test notification sent")}</span>`;
+    void d;
+  } catch (err) {
+    out.innerHTML = `<span class="error">${esc(err.message)}</span>`;
+  }
+  e.target.disabled = false;
+});
+
+// YAML view
+let settingsMode = "form";
+function setSettingsMode(mode) {
+  settingsMode = mode;
+  $$(".segmented button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  $("#settingsForm").classList.toggle("hidden", mode !== "form");
+  $("#yamlView").classList.toggle("hidden", mode !== "yaml");
+  mode === "yaml" ? loadYaml() : loadSettings();
+}
+$$(".segmented button").forEach((b) => b.addEventListener("click", () => setSettingsMode(b.dataset.mode)));
+
+async function loadYaml() {
+  $("#yamlError").textContent = "";
+  try {
+    const d = await api("config/raw");
+    $("#yamlText").value = d.yaml;
+    $("#saveYaml").disabled = !d.writable;
+  } catch (err) { $("#yamlError").textContent = err.message; }
+}
+$("#reloadYaml").addEventListener("click", loadYaml);
+$("#saveYaml").addEventListener("click", async () => {
+  $("#yamlError").textContent = "";
+  try {
+    await api("config/raw", { method: "PUT", body: { yaml: $("#yamlText").value } });
+    toast(t("Saved and applied – no restart needed"));
+    servicesForFilter = [];
+    loadYaml();
+  } catch (err) { $("#yamlError").textContent = err.message; }
+});
+$("#exportYaml").addEventListener("click", () => {
+  const blob = new Blob([$("#yamlText").value], { type: "text/yaml" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `wake-on-demand-config-${new Date().toISOString().slice(0, 10)}.yaml`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$("#importYaml").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $("#yamlText").value = await file.text();
+  e.target.value = "";
+  toast(t("Imported – check and save"));
+});
 
 $("#addServer").addEventListener("click", () => {
   const n = $$(".server-form").length + 1;

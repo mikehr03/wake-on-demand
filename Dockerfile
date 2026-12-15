@@ -12,7 +12,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
  && useradd -r -m -u 10001 wake \
  && mkdir -p /data /config && chown wake:wake /data
-COPY app.py history.py dashboard.py gunicorn.conf.py docker-entrypoint.sh ./
+COPY app.py history.py dashboard.py notify.py waiting_page.py gunicorn.conf.py docker-entrypoint.sh ./
 COPY static ./static
 
 # Starts as root only to fix ownership of mounted files, then runs as PUID/PGID (default 10001).

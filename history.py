@@ -196,6 +196,16 @@ class EventStore:
                 "rejected_24h": rejected_24h, "top_triggers_7d": top_triggers}
 
 
+    def metric_counts(self) -> dict:
+        with self._lock:
+            q = self._db.execute
+            wakes = {(r[0] or "", r[1] or ""): r[2] for r in q(
+                "SELECT server, status, COUNT(*) FROM events WHERE kind = 'wake' GROUP BY server, status").fetchall()}
+            suppressed = q("SELECT COALESCE(SUM(count), 0) FROM events WHERE kind = 'suppressed'").fetchone()[0]
+            rejected = q("SELECT COUNT(*) FROM events WHERE kind = 'rejected'").fetchone()[0]
+        return {"wakes": wakes, "suppressed": suppressed, "rejected": rejected}
+
+
 class LogBuffer(logging.Handler):
     """Keeps the latest log lines in memory so the dashboard can show them live."""
 

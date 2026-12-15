@@ -10,8 +10,10 @@ from __future__ import annotations
 import copy
 import hashlib
 import hmac
+import json
 import logging
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +24,7 @@ import yaml
 from flask import Blueprint, Flask, jsonify, request, send_from_directory, session
 
 import app as core
+import notify
 
 LOG = logging.getLogger("wake-on-demand")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -51,6 +54,14 @@ def config_for_editing(raw: dict) -> dict:
     fwd = data.setdefault("forward_auth", {})
     fwd.setdefault("ignore_wake_paths", [])
     fwd.setdefault("ignore_wake_user_agents", [])
+    fwd.setdefault("waiting_page", True)
+    data["proxies"] = dict(data.get("proxies") or {})
+    n = dict(data.get("notifications") or {})
+    for ev in notify.EVENTS:
+        n.setdefault(f"on_{ev}", ev in ("wake", "timeout"))
+    n.setdefault("language", "en")
+    n["targets"] = [dict(t) for t in n.get("targets") or []]
+    data["notifications"] = n
     return data
 
 
@@ -76,6 +87,20 @@ def _clean_for_file(data: dict) -> dict:
         "ignore_wake_paths": [p for p in fwd.get("ignore_wake_paths") or [] if str(p).strip()],
         "ignore_wake_user_agents": [u for u in fwd.get("ignore_wake_user_agents") or [] if str(u).strip()],
     }
+    if fwd.get("waiting_page", True) is False:
+        out["forward_auth"]["waiting_page"] = False
+    proxies = {str(k).strip(): str(v).strip() for k, v in (data.get("proxies") or {}).items() if str(k).strip()}
+    if proxies:
+        out["proxies"] = proxies
+    n = data.get("notifications") or {}
+    targets = [{k: v for k, v in t.items() if v not in (None, "")} for t in n.get("targets") or []
+               if str(t.get("url", "")).strip()]
+    if targets:
+        out["notifications"] = {
+            **{f"on_{ev}": bool(n.get(f"on_{ev}", ev in ("wake", "timeout"))) for ev in notify.EVENTS},
+            "language": n.get("language") or "en",
+            "targets": targets,
+        }
     return out
 
 
@@ -93,6 +118,17 @@ def write_config(path: Path, data: dict, previous_raw: dict) -> None:
     # Written in place (no rename) so single-file Docker bind mounts keep working.
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
+
+
+MASK = "********"
+
+
+def mask_token(text: str) -> str:
+    return re.sub(r"(?m)^(api_token:\s*).+$", lambda m: m.group(1) + f'"{MASK}"', text)
+
+
+def unmask_token(text: str, token: str) -> str:
+    return re.sub(r"(?m)^(api_token:\s*).+$", lambda m: m.group(1) + json.dumps(token), text)
 
 
 # --------------------------------------------------------------------------- #
@@ -200,6 +236,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 "waiting": w.waiting,
                 "cooldown_left": round(w.cooldown_left),
                 "timeout": server.timeout,
+                "quiet_hours": core.format_quiet_hours(server.quiet_hours),
+                "in_quiet_hours": server.in_quiet_hours(),
                 "last_wake": events.last_wake(skey),
                 "services": services,
             })
@@ -210,9 +248,13 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     @bp.get("/api/events")
     def list_events():
         args = request.args
-        return jsonify(ok=True, events=events.recent(
+        cfg = state.cfg
+        rows = events.recent(
             kind=args.get("kind") or None, service=args.get("service") or None,
-            limit=args.get("limit", 100, type=int), before_id=args.get("before", type=int)))
+            limit=args.get("limit", 100, type=int), before_id=args.get("before", type=int))
+        for row in rows:
+            row["proxy_name"] = cfg.proxy_name(row.get("proxy") or "")
+        return jsonify(ok=True, events=rows)
 
     @bp.get("/api/logs")
     def list_logs():
@@ -282,6 +324,83 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         if not isinstance(data, dict):
             return err(400, "Expected a JSON object")
         return _save(data, "settings")
+
+    @bp.get("/api/config/raw")
+    def get_raw():
+        if not state.config_path:
+            return err(409, "No config file (started with an in-memory config).")
+        text = state.config_path.read_text(encoding="utf-8")
+        return jsonify(ok=True, yaml=mask_token(text), writable=_config_writable())
+
+    @bp.put("/api/config/raw")
+    def put_raw():
+        if not _config_writable():
+            return err(409, "The config file is read-only. Mount it writable (without :ro) to edit it here.")
+        text = str((request.get_json(silent=True) or {}).get("yaml", ""))
+        try:
+            raw = yaml.safe_load(text)
+        except yaml.YAMLError as e:
+            return err(400, f"Invalid YAML: {e}")
+        previous_text = state.config_path.read_text(encoding="utf-8")
+        previous = core.read_raw_config(state.config_path)
+        if isinstance(raw, dict) and raw.get("api_token") == MASK:
+            if not previous.get("api_token"):
+                return err(400, "api_token is masked but no token is stored – remove the line or set a value")
+            raw["api_token"] = previous["api_token"]
+            text = unmask_token(text, str(previous["api_token"]))
+        try:
+            cfg = core.parse_config(raw, env_token=os.environ.get("WAKE_API_TOKEN"))
+        except core.ConfigError as e:
+            return err(400, str(e))
+        try:
+            Path(str(state.config_path) + ".bak").write_text(previous_text, encoding="utf-8")
+        except OSError:
+            pass
+        with open(state.config_path, "w", encoding="utf-8") as fh:
+            fh.write(text if text.endswith("\n") else text + "\n")
+        state.apply(cfg)
+        events.record_config("yaml")
+        LOG.info("Config updated from dashboard (YAML editor)")
+        return jsonify(ok=True)
+
+    # -- tests -------------------------------------------------------------- #
+    @bp.post("/api/test/server")
+    def test_server():
+        body = request.get_json(silent=True) or {}
+        server = dict(body.get("server") or {})
+        server.setdefault("services", {})
+        if not server["services"]:
+            server["services"] = {"_probe": {"port": 9}}  # parse_config needs one service
+        try:
+            cfg = core.parse_config({"servers": {"test": server}})
+        except core.ConfigError as e:
+            return err(400, str(e))
+        waker = core.Waker(cfg.servers["test"])
+        result: dict[str, Any] = {"ok": True}
+        if body.get("send_packet", True):
+            try:
+                waker.send_magic_packets()
+                result["packet"] = "sent"
+                LOG.info("Test magic packet sent to %s (%s)", cfg.servers["test"].mac, cfg.servers["test"].broadcast)
+            except OSError as e:
+                result["packet"] = f"error: {e}"
+        futures = {k: pool.submit(waker.port_open, s.port, 1.0)
+                   for k, s in cfg.services.items() if k != "_probe"}
+        result["services"] = [{"key": k, "port": cfg.services[k].port, "reachable": f.result()}
+                              for k, f in futures.items()]
+        return jsonify(result)
+
+    @bp.post("/api/test/notify")
+    def test_notify():
+        body = request.get_json(silent=True) or {}
+        try:
+            ncfg = notify.parse_notifications(body.get("notifications"))
+        except notify.NotifyError as e:
+            return err(400, str(e))
+        if not ncfg.targets:
+            return err(400, "No notification target configured")
+        results = notify.Notifier.test(ncfg)
+        return jsonify(ok=all(r["ok"] for r in results), results=results)
 
     @bp.post("/api/ignore")
     def add_ignore():

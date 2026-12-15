@@ -116,6 +116,26 @@ light, dark and automatic theme; both are switchable in the header and remembere
   and applies it immediately. Comments in `config.yaml` are not kept when the dashboard
   saves it. Mount the file with `:ro` to make it read-only in the dashboard.
 
+### Extras
+
+- **Waiting page for browsers** – a page load in a browser gets a "waking up…" page right
+  away that reloads itself until the service is up, instead of a blank tab that spins for
+  minutes (and may hit the proxy's timeout). Apps and API calls are still held as before.
+  Needs a proxy that passes the forward-auth response body on non-2xx answers (Zoraxy,
+  Traefik, Caddy and nginx `auth_request` with an error page do). Turn it off with
+  `forward_auth.waiting_page: false`.
+- **Quiet hours** – `quiet_hours: "01:00-07:00"` per server: no automatic wakes in that
+  window (container time, set `TZ`), "Wake now" still works.
+- **Notifications** – ntfy, Gotify, Discord or any JSON webhook (e.g. Home Assistant) on
+  wake started / server up / timeout / unknown host, with a test button.
+- **Proxy names** – `proxies: {"10.0.20.2": "DMZ Zoraxy"}` so the history shows which proxy
+  asked.
+- **Test button** per server – sends one magic packet and checks the service ports before
+  you save.
+- **YAML view** – edit the file directly (comments are kept), export and import it.
+- **Prometheus** – `GET /metrics` on the API port (token-protected like `/status`, also as
+  `Authorization: Bearer <token>`).
+
 **Keep the dashboard internal.** Forward-auth (`8080`) and dashboard (`8081`) listen on
 separate ports, and each port only answers its own paths. If your reverse proxy sits in a
 DMZ, allow only DMZ → `8080` in the firewall. The dashboard has a password, rate-limited
@@ -162,6 +182,7 @@ be in the same network/VLAN as wake-on-demand (or reachable by your broadcast ad
 | `/check/<service>` | Manually wake and wait, e.g. from a script before backups (token) |
 | `/status` | Reachability of all configured services (token) |
 | `/health` | Liveness of wake-on-demand itself, never wakes anything |
+| `/metrics` | Prometheus metrics (token) |
 
 Token: `X-Wake-Token: <token>` header or `?token=<token>`, set via `WAKE_API_TOKEN`.
 
@@ -181,6 +202,7 @@ save in the dashboard it is rewritten in the `servers:` layout.
 | `WAKE_API_TOKEN` | – | Token for `/check` and `/status` |
 | `LOG_LEVEL` | `INFO` | `DEBUG` logs all proxy headers – handy when setting up a new proxy |
 | `PUID` / `PGID` | `10001` | User the container runs as |
+| `TZ` | `UTC` | Time zone for quiet hours, e.g. `Europe/Berlin` |
 
 ## Security notes
 

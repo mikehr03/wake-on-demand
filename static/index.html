@@ -83,6 +83,12 @@
 
       <section id="tab-settings" class="hidden">
         <div id="settingsNotice" data-dyn></div>
+        <div class="toolbar">
+          <div class="segmented">
+            <button type="button" data-mode="form" class="active">Form</button>
+            <button type="button" data-mode="yaml">YAML</button>
+          </div>
+        </div>
         <form id="settingsForm">
           <div id="serverForms" data-dyn></div>
           <button type="button" id="addServer" class="ghost">+ Add server</button>
@@ -94,6 +100,37 @@
               <label>Path prefixes<textarea id="ignorePaths" rows="6" spellcheck="false"></textarea></label>
               <label>User-Agent contains<textarea id="ignoreUAs" rows="6" spellcheck="false"></textarea></label>
             </div>
+            <label class="check top"><input type="checkbox" id="waitingPage"> Show a waiting page to browsers while a server wakes</label>
+            <p class="muted small">Browsers get a page that reloads itself until the service is up, instead of a blank page that loads for minutes. Apps keep the old behaviour (the request is held).</p>
+          </div>
+
+          <div class="card">
+            <h3>Proxy names</h3>
+            <p class="muted small">Name the reverse proxies that ask wake-on-demand, so the history shows where a request came from. One per line: <code>IP = Name</code></p>
+            <textarea id="proxies" rows="3" spellcheck="false" placeholder="10.0.20.2 = DMZ Zoraxy"></textarea>
+          </div>
+
+          <div class="card">
+            <h3>Notifications</h3>
+            <div class="row-wrap">
+              <label class="check"><input type="checkbox" data-n="on_wake"> Wake started</label>
+              <label class="check"><input type="checkbox" data-n="on_ready"> Server is up</label>
+              <label class="check"><input type="checkbox" data-n="on_timeout"> Server did not wake</label>
+              <label class="check"><input type="checkbox" data-n="on_rejected"> Unknown host</label>
+              <label class="inline">Language
+                <select id="notifyLang"><option value="en">English</option><option value="de">Deutsch</option></select>
+              </label>
+            </div>
+            <table class="table targets-table">
+              <thead><tr><th>Type</th><th>URL</th><th>Token (optional)</th><th></th></tr></thead>
+              <tbody id="targets" data-dyn></tbody>
+            </table>
+            <p class="muted small">ntfy: topic URL, e.g. https://ntfy.sh/my-topic · Gotify: server URL + app token · Discord: webhook URL · Webhook: any URL that accepts JSON (e.g. a Home Assistant webhook).</p>
+            <div class="row-wrap">
+              <button type="button" id="addTarget" class="ghost">+ Add target</button>
+              <button type="button" id="testNotify" class="ghost">Send test notification</button>
+              <span id="notifyResult" class="small" data-dyn></span>
+            </div>
           </div>
 
           <div class="savebar">
@@ -103,6 +140,20 @@
             <button type="submit" class="primary" id="saveBtn">Save &amp; apply</button>
           </div>
         </form>
+
+        <div id="yamlView" class="hidden">
+          <div class="card">
+            <p class="muted small">The config file as it is on disk, comments included. Saving validates it first. The API token is masked.</p>
+            <textarea id="yamlText" rows="28" spellcheck="false"></textarea>
+          </div>
+          <div class="savebar">
+            <button type="button" id="exportYaml" class="ghost">Export</button>
+            <label class="ghost button-like">Import<input type="file" id="importYaml" accept=".yaml,.yml,text/yaml" hidden></label>
+            <span class="error" id="yamlError" data-dyn></span>
+            <button type="button" id="reloadYaml" class="ghost">Discard changes</button>
+            <button type="button" class="primary" id="saveYaml">Save &amp; apply</button>
+          </div>
+        </div>
       </section>
     </main>
   </div>
@@ -111,13 +162,21 @@
     <div class="card server-form">
       <div class="row-between">
         <h3 class="server-title">Server</h3>
-        <button type="button" class="ghost danger remove-server">Remove server</button>
+        <div class="row-wrap">
+          <button type="button" class="ghost test-server" title="Sends one magic packet and checks the service ports">Test</button>
+          <button type="button" class="ghost danger remove-server">Remove server</button>
+        </div>
       </div>
+      <div class="test-result small" data-dyn></div>
       <div class="grid4">
         <label>Key<input data-f="key" required pattern="[a-z0-9][a-z0-9_.\-]*" title="a-z, 0-9, - _ ."></label>
         <label>Name<input data-f="name"></label>
         <label>MAC address<input data-f="mac" required placeholder="AA:BB:CC:DD:EE:FF"></label>
         <label>IP address<input data-f="ip" required placeholder="192.168.1.50"></label>
+      </div>
+      <div class="grid4">
+        <label>Quiet hours<input data-f="quiet_hours" placeholder="01:00-07:00" pattern="\s*\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\s*"></label>
+        <p class="muted small span3">No automatic wakes in this time window (server time). "Wake now" in the dashboard still works.</p>
       </div>
       <details>
         <summary>Advanced</summary>

@@ -16,6 +16,7 @@ servers:
     check_interval: 1              # seconds between port checks while waiting
     wake_cooldown: 300             # no new wake packets within this window
     reachable_cache_seconds: 5     # cache "service is up" to avoid a TCP probe per request
+    # quiet_hours: "01:00-07:00"   # no automatic wakes in this window (container time, see TZ)
 
     services:                      # service keys must be unique across all servers
       jellyfin:
@@ -44,6 +45,25 @@ forward_auth:
     - /displaypreferences/usersettings
   # Substring match on the User-Agent header.
   ignore_wake_user_agents: []
+  # Browsers get a self-reloading "waking up…" page instead of a long blank load.
+  waiting_page: true
+
+# Optional: names for the reverse proxies that call wake-on-demand (shown in the history).
+# proxies:
+#   10.0.20.2: "DMZ Zoraxy"
+#   10.0.10.2: "Internal Zoraxy"
+
+# Optional: push notifications.
+# notifications:
+#   on_wake: true        # magic packet sent
+#   on_ready: false      # server answered
+#   on_timeout: true     # server did not come up in time
+#   on_rejected: false   # request for an unknown host (max. once per host and hour)
+#   language: en         # en | de
+#   targets:
+#     - type: ntfy       # ntfy | gotify | discord | webhook
+#       url: https://ntfy.sh/my-topic
+#       token: ""        # ntfy access token, Gotify app token or webhook bearer token
 
 # Optional: protects /check/<service> and /status.
 # Can also be set via the WAKE_API_TOKEN environment variable (preferred).

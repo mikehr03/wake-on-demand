@@ -19,6 +19,7 @@ import re
 import socket
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -27,6 +28,8 @@ import yaml
 from flask import Flask, Response, jsonify, request
 
 from history import EventStore, LogBuffer
+from notify import Notifier, NotifyConfig, NotifyError, parse_notifications
+from waiting_page import is_browser_navigation, render_waiting_page
 
 LOG = logging.getLogger("wake-on-demand")
 
@@ -43,7 +46,7 @@ CLIENT_HEADERS = ("X-Forwarded-For", "X-Real-IP")
 DEBUG_HEADERS = URI_HEADERS + METHOD_HEADERS + HOST_HEADERS + CLIENT_HEADERS
 
 # Paths that belong to the forward-auth API (main port).
-API_PREFIXES = ("/forward-auth", "/check/", "/status", "/health")
+API_PREFIXES = ("/forward-auth", "/check/", "/status", "/health", "/metrics")
 
 SERVER_DEFAULTS: dict[str, Any] = {
     "broadcast": "255.255.255.255",
@@ -57,6 +60,7 @@ SERVER_DEFAULTS: dict[str, Any] = {
 }
 
 _KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+_QUIET_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$")
 
 
 # --------------------------------------------------------------------------- #
@@ -80,6 +84,15 @@ class Server:
     check_interval: float = 1.0
     wake_cooldown: float = 300.0
     reachable_cache_seconds: float = 5.0
+    quiet_hours: tuple[int, int] | None = None   # minutes since midnight (start, end)
+
+    def in_quiet_hours(self, now: time.struct_time | None = None) -> bool:
+        if not self.quiet_hours:
+            return False
+        now = now or time.localtime()
+        minute = now.tm_hour * 60 + now.tm_min
+        start, end = self.quiet_hours
+        return start <= minute < end if start < end else (minute >= start or minute < end)
 
 
 @dataclass(frozen=True)
@@ -98,6 +111,12 @@ class Config:
     ignore_wake_paths: tuple[str, ...] = ()
     ignore_wake_user_agents: tuple[str, ...] = ()
     api_token: str | None = None
+    waiting_page: bool = True
+    proxies: dict[str, str] = field(default_factory=dict)
+    notifications: NotifyConfig = field(default_factory=NotifyConfig)
+
+    def proxy_name(self, ip: str) -> str:
+        return self.proxies.get(ip or "", "")
 
 
 def _normalize_mac(mac: str) -> str:
@@ -109,6 +128,25 @@ def _normalize_mac(mac: str) -> str:
 
 def _slug(value: str) -> str:
     return re.sub(r"[^a-z0-9_.-]+", "-", value.strip().lower()).strip("-") or "server"
+
+
+def parse_quiet_hours(value: Any, where: str) -> tuple[int, int] | None:
+    if value in (None, "", False):
+        return None
+    m = _QUIET_RE.match(str(value))
+    if not m:
+        raise ConfigError(f"{where}.quiet_hours must look like 01:00-07:00")
+    h1, m1, h2, m2 = (int(x) for x in m.groups())
+    if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59:
+        raise ConfigError(f"{where}.quiet_hours has an invalid time")
+    start, end = h1 * 60 + m1, h2 * 60 + m2
+    if start == end:
+        raise ConfigError(f"{where}.quiet_hours start and end are the same")
+    return start, end
+
+
+def format_quiet_hours(hours: tuple[int, int] | None) -> str:
+    return "-".join(f"{m // 60:02d}:{m % 60:02d}" for m in hours) if hours else ""
 
 
 def _num(raw: dict, key: str, kind: type, where: str) -> Any:
@@ -183,6 +221,7 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
             check_interval=max(0.05, _num(s, "check_interval", float, where)),
             wake_cooldown=_num(s, "wake_cooldown", float, where),
             reachable_cache_seconds=_num(s, "reachable_cache_seconds", float, where),
+            quiet_hours=parse_quiet_hours(s.get("quiet_hours"), where),
         )
         if not 0 < server.wake_port < 65536:
             raise ConfigError(f"{where}.wake_port out of range: {server.wake_port}")
@@ -220,6 +259,13 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
 
     fwd = raw.get("forward_auth") or {}
     token = env_token or raw.get("api_token") or None
+    proxies = raw.get("proxies") or {}
+    if not isinstance(proxies, dict):
+        raise ConfigError("proxies must map IP addresses to names")
+    try:
+        notifications = parse_notifications(raw.get("notifications"))
+    except NotifyError as err:
+        raise ConfigError(str(err)) from None
     return Config(
         servers=servers,
         services=services,
@@ -229,6 +275,9 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
             str(u).strip().lower() for u in fwd.get("ignore_wake_user_agents") or [] if str(u).strip()
         ),
         api_token=str(token) if token else None,
+        waiting_page=bool(fwd.get("waiting_page", True)),
+        proxies={str(k).strip(): str(v).strip() for k, v in proxies.items() if str(k).strip()},
+        notifications=notifications,
     )
 
 
@@ -267,6 +316,7 @@ class Waker:
         self.last_boot_seconds: float | None = None
         self.waiting = 0
         self._reachable_until: dict[int, float] = {}
+        self._background: set[str] = set()
 
     def update(self, server: Server) -> None:
         """Apply a new config for this server and keep the wake state."""
@@ -364,6 +414,30 @@ class Waker:
         return ok, elapsed, sent, token
 
 
+    def start_background_wake(self, svc: Service, on_wake: Callable[[], Any] | None = None,
+                              on_done: Callable[[bool, float, Any], None] | None = None) -> None:
+        """Wake without holding the caller (used for the browser waiting page)."""
+        with self._lock:
+            if svc.key in self._background:
+                return
+            self._background.add(svc.key)
+
+        def run() -> None:
+            try:
+                ok, elapsed, _sent, token = self.wake_and_wait(svc, on_wake)
+                if on_done:
+                    on_done(ok, elapsed, token)
+            finally:
+                with self._lock:
+                    self._background.discard(svc.key)
+
+        threading.Thread(target=run, daemon=True, name=f"wake-{svc.key}").start()
+
+    @property
+    def wake_started_at(self) -> float | None:
+        return self.last_wake_at
+
+
 class State:
     """Current config plus one Waker per server; swapped atomically on reload."""
 
@@ -444,6 +518,63 @@ def local_port() -> int | None:
         return None
 
 
+def _bearer_ok(token: str | None) -> bool:
+    auth = request.headers.get("Authorization", "")
+    return bool(token) and auth.startswith("Bearer ") and hmac.compare_digest(auth[7:], token)
+
+
+def _page(html: str, svc: Service) -> tuple[Response, int]:
+    resp = Response(html, 503, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Retry-After"] = "5"
+    resp.headers["X-Wake-Service"] = svc.key
+    return resp, 503
+
+
+_PROBES = ThreadPoolExecutor(max_workers=16, thread_name_prefix="metrics-probe")
+
+
+def _label(value: str) -> str:
+    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+
+
+def render_metrics(state: "State", events: EventStore) -> str:
+    """Prometheus text format, no client library needed."""
+    cfg, wakers = state.snapshot()
+    probes = {k: _PROBES.submit(wakers[s.server].port_open, s.port, 0.5) for k, s in cfg.services.items()}
+    counts = events.metric_counts()
+    out = [
+        "# HELP wake_on_demand_service_up Service port answers (1) or not (0).",
+        "# TYPE wake_on_demand_service_up gauge",
+    ]
+    for k, s in cfg.services.items():
+        out.append(f'wake_on_demand_service_up{{server="{_label(s.server)}",service="{_label(k)}"}} '
+                   f"{int(probes[k].result())}")
+    out += ["# HELP wake_on_demand_waiting_requests Requests currently held while a server wakes.",
+            "# TYPE wake_on_demand_waiting_requests gauge"]
+    out += [f'wake_on_demand_waiting_requests{{server="{_label(k)}"}} {w.waiting}' for k, w in wakers.items()]
+    out += ["# HELP wake_on_demand_last_boot_seconds Seconds the last wake took until the service answered.",
+            "# TYPE wake_on_demand_last_boot_seconds gauge"]
+    for k, w in wakers.items():
+        if w.last_boot_seconds is not None:
+            out.append(f'wake_on_demand_last_boot_seconds{{server="{_label(k)}"}} {w.last_boot_seconds:.1f}')
+    out += ["# HELP wake_on_demand_quiet_hours Server is in its quiet hours (1) or not (0).",
+            "# TYPE wake_on_demand_quiet_hours gauge"]
+    out += [f'wake_on_demand_quiet_hours{{server="{_label(k)}"}} {int(s.in_quiet_hours())}'
+            for k, s in cfg.servers.items()]
+    out += ["# HELP wake_on_demand_wakes_total Wakes in the stored history by result.",
+            "# TYPE wake_on_demand_wakes_total counter"]
+    out += [f'wake_on_demand_wakes_total{{server="{_label(srv)}",result="{_label(res)}"}} {n}'
+            for (srv, res), n in sorted(counts["wakes"].items())]
+    out += ["# HELP wake_on_demand_suppressed_total Requests that did not wake a server (stored history).",
+            "# TYPE wake_on_demand_suppressed_total counter",
+            f"wake_on_demand_suppressed_total {counts['suppressed']}",
+            "# HELP wake_on_demand_rejected_total Requests for unknown hosts (stored history).",
+            "# TYPE wake_on_demand_rejected_total counter",
+            f"wake_on_demand_rejected_total {counts['rejected']}"]
+    return "\n".join(out) + "\n"
+
+
 def _reply(status_code: int, svc: Service | None = None, *, wake_sent: bool = False, **body: Any) -> tuple[Response, int]:
     resp = jsonify(**body)
     if svc:
@@ -481,7 +612,28 @@ def create_app(
     app = Flask(__name__, static_folder=None)
     state = State(cfg, config_path)
     events = EventStore.open(data_dir)
-    app.config.update(STATE=state, EVENTS=events, LOGS=LOG_BUFFER)
+    notifier = Notifier(lambda: state.cfg.notifications)
+    app.config.update(STATE=state, EVENTS=events, LOGS=LOG_BUFFER, NOTIFIER=notifier)
+
+    def begin_wake(svc: Service, **trigger: Any) -> int:
+        """Called once per wake that actually sent packets."""
+        event_id = events.start_wake(svc, **trigger)
+        server = state.cfg.servers.get(svc.server)
+        what = trigger.get("source", "request")
+        if what == "request":
+            what = f"{trigger.get('host', '')}{trigger.get('path', '')}"
+        notifier.notify("wake", server=server.name if server else svc.server, service=svc.name, trigger=what)
+        return event_id
+
+    def finish_wake(svc: Service, event_id: int | None, ok: bool, elapsed: float) -> None:
+        if event_id is None:
+            return
+        events.finish_wake(event_id, ok, elapsed)
+        server = state.cfg.servers.get(svc.server)
+        notifier.notify("ready" if ok else "timeout", server=server.name if server else svc.server,
+                        service=svc.name, seconds=round(elapsed, 1))
+
+    app.config.update(BEGIN_WAKE=begin_wake, FINISH_WAKE=finish_wake)
 
     def token_ok() -> bool:
         token = state.cfg.api_token
@@ -522,6 +674,8 @@ def create_app(
         if not svc_key:
             LOG.warning("Rejected unknown host: %s", host or "<none>")
             events.record_rejected(host, request.remote_addr or "")
+            proxy = request.remote_addr or ""
+            notifier.notify("rejected", host=host or "<none>", proxy=cfg.proxy_name(proxy) or proxy)
             # Deliberately no details: this body may reach the internet.
             return _reply(403, status="forbidden")
         svc = cfg.services[svc_key]
@@ -530,17 +684,32 @@ def create_app(
         if waker.is_reachable(svc.port):
             return _reply(200, svc, status="authorized")
 
+        server = cfg.servers[svc.server]
+        browser = cfg.waiting_page and is_browser_navigation(request.headers)
         reason = ignore_reason(cfg, uri, user_agent)
+        if not reason and server.in_quiet_hours():
+            reason = "quiet hours"
         if reason:
             LOG.info("Wake suppressed for %s (%s, uri=%s)", svc.name, reason, uri or "-")
             events.record_suppressed(svc, host, uri, user_agent, reason)
+            if browser and reason == "quiet hours":
+                return _page(render_waiting_page(request.headers, svc, server, quiet=True), svc)
             return _reply(200, svc, status="authorized", wake_ignored=True)
 
         trigger = dict(host=host, path=uri, user_agent=user_agent, client=client_ip(),
                        proxy=request.remote_addr or "", source="request")
-        ok, elapsed, sent, event_id = waker.wake_and_wait(
-            svc, on_wake=lambda: events.start_wake(svc, **trigger))
-        events.finish_wake(event_id, ok, elapsed)
+
+        if browser:
+            # Answer at once with a page that reloads itself until the service is up,
+            # instead of holding the browser (and the proxy's timeout) for minutes.
+            waker.start_background_wake(
+                svc, on_wake=lambda: begin_wake(svc, **trigger),
+                on_done=lambda ok, elapsed, event_id: finish_wake(svc, event_id, ok, elapsed))
+            return _page(render_waiting_page(request.headers, svc, server, started_at=waker.last_wake_at,
+                                             typical=waker.last_boot_seconds), svc)
+
+        ok, elapsed, sent, event_id = waker.wake_and_wait(svc, on_wake=lambda: begin_wake(svc, **trigger))
+        finish_wake(svc, event_id, ok, elapsed)
         if ok:
             return _reply(200, svc, wake_sent=sent, status="authorized", wait_seconds=round(elapsed, 1))
         return _reply(503, svc, wake_sent=sent, status="unavailable", error="Service did not come up in time.")
@@ -553,9 +722,10 @@ def create_app(
         if not svc:
             return _reply(404, status="error", error="Unknown service")
         LOG.info("Manual wake check for %s from %s", svc.name, request.remote_addr)
+        client = request.remote_addr or ""
         ok, elapsed, sent, event_id = state.waker_for(svc).wake_and_wait(
-            svc, on_wake=lambda: events.start_wake(svc, source="check", client=request.remote_addr or ""))
-        events.finish_wake(event_id, ok, elapsed)
+            svc, on_wake=lambda: begin_wake(svc, source="check", client=client))
+        finish_wake(svc, event_id, ok, elapsed)
         return _reply(
             200 if ok else 503, svc, wake_sent=sent,
             status="ready" if ok else "unavailable", service=svc.key, wait_seconds=round(elapsed, 1),
@@ -580,6 +750,12 @@ def create_app(
                 for k, s in cfg.services.items()
             },
         )
+
+    @app.get("/metrics")
+    def metrics():
+        if not token_ok() and not _bearer_ok(state.cfg.api_token):
+            return Response("unauthorized\n", 401, mimetype="text/plain")
+        return Response(render_metrics(state, events), mimetype="text/plain; version=0.0.4")
 
     from dashboard import register_dashboard
     register_dashboard(app, password=dashboard_password)
