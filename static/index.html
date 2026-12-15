@@ -6,15 +6,22 @@
   <title>wake-on-demand</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%2322a06b'/></svg>">
   <link rel="stylesheet" href="assets/style.css">
+  <script>
+    try { const t = localStorage.getItem("wod-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (_) {}
+  </script>
 </head>
 <body>
   <div id="login" class="login hidden">
     <form id="loginForm" class="card login-card">
+      <div class="prefs">
+        <select class="lang-select" aria-label="Language"><option value="en">English</option><option value="de">Deutsch</option></select>
+        <select class="theme-select" aria-label="Theme"><option value="auto" data-i18n>Auto</option><option value="light" data-i18n>Light</option><option value="dark" data-i18n>Dark</option></select>
+      </div>
       <h1>wake-on-demand</h1>
-      <p class="muted" id="loginHint">Sign in to the dashboard.</p>
+      <p class="muted" id="loginHint" data-dyn>Sign in to the dashboard.</p>
       <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
       <button type="submit" class="primary">Sign in</button>
-      <p class="error" id="loginError"></p>
+      <p class="error" id="loginError" data-dyn></p>
     </form>
   </div>
 
@@ -27,17 +34,21 @@
         <button data-tab="logs">Logs</button>
         <button data-tab="settings">Settings</button>
       </nav>
-      <button id="logout" class="ghost">Sign out</button>
+      <div class="prefs">
+        <select class="lang-select" aria-label="Language"><option value="en">English</option><option value="de">Deutsch</option></select>
+        <select class="theme-select" aria-label="Theme"><option value="auto" data-i18n>Auto</option><option value="light" data-i18n>Light</option><option value="dark" data-i18n>Dark</option></select>
+      </div>
+      <button id="logout" class="ghost" data-i18n>Sign out</button>
     </header>
 
     <main>
       <section id="tab-overview">
-        <div id="notices"></div>
-        <div id="stats" class="stats"></div>
-        <div id="servers" class="servers"></div>
+        <div id="notices" data-dyn></div>
+        <div id="stats" data-dyn class="stats"></div>
+        <div id="servers" data-dyn class="servers"></div>
         <h2>Top wake triggers <span class="muted">(last 7 days)</span></h2>
         <p class="muted small">Requests that woke a server. Background polling from apps shows up here – ignore it with one click.</p>
-        <table class="table" id="triggers"></table>
+        <table class="table" id="triggers" data-dyn></table>
       </section>
 
       <section id="tab-history" class="hidden">
@@ -52,7 +63,7 @@
           <select id="histService"><option value="">All services</option></select>
           <button id="histRefresh" class="ghost">Refresh</button>
         </div>
-        <table class="table" id="history"></table>
+        <table class="table" id="history" data-dyn></table>
         <button id="histMore" class="ghost hidden">Load more</button>
       </section>
 
@@ -67,13 +78,13 @@
           <label class="check"><input type="checkbox" id="logFollow" checked> Follow</label>
           <button id="logClear" class="ghost">Clear view</button>
         </div>
-        <pre id="logs" class="logs"></pre>
+        <pre id="logs" data-dyn class="logs"></pre>
       </section>
 
       <section id="tab-settings" class="hidden">
-        <div id="settingsNotice"></div>
+        <div id="settingsNotice" data-dyn></div>
         <form id="settingsForm">
-          <div id="serverForms"></div>
+          <div id="serverForms" data-dyn></div>
           <button type="button" id="addServer" class="ghost">+ Add server</button>
 
           <div class="card">
@@ -86,8 +97,8 @@
           </div>
 
           <div class="savebar">
-            <span class="muted small" id="configPath"></span>
-            <span class="error" id="saveError"></span>
+            <span class="muted small" id="configPath" data-dyn></span>
+            <span class="error" id="saveError" data-dyn></span>
             <button type="button" id="reloadConfig" class="ghost">Discard changes</button>
             <button type="submit" class="primary" id="saveBtn">Save &amp; apply</button>
           </div>

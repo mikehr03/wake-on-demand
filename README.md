@@ -100,6 +100,9 @@ Keep **one worker** (`-w 1`) and scale with threads – the wake cooldown lives 
 Open `http://<host>:8081` and sign in with `DASHBOARD_PASSWORD`. Without that variable the
 dashboard is disabled.
 
+The dashboard is available in English and German (browser language by default) and has a
+light, dark and automatic theme; both are switchable in the header and remembered per browser.
+
 - **Overview** – every server and service (awake/asleep), last wake and how long the boot
   took, cooldown, "Wake now" buttons, and the requests that woke a server most often. Apps
   that poll in the background show up there; one click adds their path or User-Agent to the

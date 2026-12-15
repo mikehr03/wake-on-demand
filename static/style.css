@@ -1,9 +1,17 @@
 :root {
+  color-scheme: light;
   --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --border: #e2e5eb;
   --accent: #2563eb; --ok: #1f9d63; --warn: #c27c0e; --bad: #d1435b; --code: #0f1420; --code-text: #d7dce6;
 }
+/* Dark: chosen explicitly, or "auto" (no data-theme) on a dark system */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+    --bg: #0f1218; --panel: #171b23; --text: #e4e7ee; --muted: #8b93a6; --border: #262c38;
+    --accent: #5b8cff; --ok: #34c47f; --warn: #e3a13a; --bad: #ef6a80; --code: #0b0e13;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #0f1218; --panel: #171b23; --text: #e4e7ee; --muted: #8b93a6; --border: #262c38;
     --accent: #5b8cff; --ok: #34c47f; --warn: #e3a13a; --bad: #ef6a80; --code: #0b0e13;
   }
@@ -88,3 +96,6 @@ details { margin: 8px 0; } summary { cursor: pointer; color: var(--muted); margi
 .savebar { position: sticky; bottom: 0; display: flex; gap: 12px; justify-content: flex-end; align-items: center; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--border); }
 .savebar .muted { margin-right: auto; }
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 20; }
+.prefs { display: flex; gap: 6px; align-items: center; }
+.prefs select { width: auto; padding: 5px 8px; font-size: 12.5px; }
+.login-card .prefs { justify-content: flex-end; }
