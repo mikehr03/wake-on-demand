@@ -1,23 +1,39 @@
 # Copy to config.yaml and adjust. config.yaml is git-ignored.
+# Everything here can also be edited in the web dashboard.
 
-server:
-  name: "Media Server"
-  mac: "AA:BB:CC:DD:EE:FF"       # MAC of the NIC that receives Wake-on-LAN
-  ip: "192.168.1.50"             # IP used to check if services are up
-  broadcast: "255.255.255.255"   # or the subnet broadcast, e.g. 192.168.1.255
+servers:
+  media:                           # key: a-z, 0-9, - _ .
+    name: "Media Server"
+    mac: "AA:BB:CC:DD:EE:FF"       # MAC of the NIC that receives Wake-on-LAN
+    ip: "192.168.1.50"             # IP used to check if services are up
+    broadcast: "255.255.255.255"   # or the subnet broadcast, e.g. 192.168.1.255
 
-  wake_port: 9
-  wake_packets: 3                # packets per wake attempt
-  wake_packet_interval: 0.4      # seconds between packets
+    wake_port: 9
+    wake_packets: 3                # packets per wake attempt
+    wake_packet_interval: 0.4      # seconds between packets
 
-  timeout: 120                   # max seconds a request waits for the service
-  check_interval: 1              # seconds between port checks while waiting
-  wake_cooldown: 300             # no new wake packets within this window
-  reachable_cache_seconds: 5     # cache "service is up" to avoid a TCP probe per request
+    timeout: 120                   # max seconds a request waits for the service
+    check_interval: 1              # seconds between port checks while waiting
+    wake_cooldown: 300             # no new wake packets within this window
+    reachable_cache_seconds: 5     # cache "service is up" to avoid a TCP probe per request
+    # quiet_hours: "01:00-07:00"   # no automatic wakes in this window (container time, see TZ)
 
-# Optional: protects /check/<service> and /status.
-# Can also be set via the WAKE_API_TOKEN environment variable (preferred).
-# api_token: "change-me"
+    services:                      # service keys must be unique across all servers
+      jellyfin:
+        name: "Jellyfin"
+        port: 8096
+        hosts:                     # public hostnames the proxy sends for this service
+          - jellyfin.example.com
+
+  # A second server only needs mac, ip and its services – everything else has defaults.
+  # gpu:
+  #   name: "GPU Box"
+  #   mac: "11:22:33:44:55:66"
+  #   ip: "192.168.1.60"
+  #   services:
+  #     ollama:
+  #       port: 11434
+  #       hosts: [ai.example.com]
 
 forward_auth:
   # Requests to these path prefixes never trigger a wake (e.g. background polling
@@ -29,11 +45,29 @@ forward_auth:
     - /displaypreferences/usersettings
   # Substring match on the User-Agent header.
   ignore_wake_user_agents: []
+  # Browsers get a self-reloading "waking up…" page instead of a long blank load.
+  waiting_page: true
 
-services:
-  jellyfin:
-    name: "Jellyfin"
-    port: 8096
+# Optional: names for the reverse proxies that call wake-on-demand (shown in the history).
+# proxies:
+#   10.0.20.2: "DMZ Zoraxy"
+#   10.0.10.2: "Internal Zoraxy"
 
-host_service_map:
-  jellyfin.example.com: jellyfin
+# Optional: push notifications.
+# notifications:
+#   on_wake: true        # magic packet sent
+#   on_ready: false      # server answered
+#   on_timeout: true     # server did not come up in time
+#   on_rejected: false   # request for an unknown host (max. once per host and hour)
+#   language: en         # en | de
+#   targets:
+#     - type: ntfy       # ntfy | gotify | discord | webhook
+#       url: https://ntfy.sh/my-topic
+#       token: ""        # ntfy access token, Gotify app token or webhook bearer token
+
+# Optional: protects /check/<service> and /status.
+# Can also be set via the WAKE_API_TOKEN environment variable (preferred).
+# api_token: "change-me"
+
+# The 1.0 single-server layout (top-level `server:` + `services:` + `host_service_map:`)
+# still works and is converted automatically.

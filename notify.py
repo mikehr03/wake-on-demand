@@ -1,0 +1,157 @@
+"""Push notifications (ntfy, Gotify, Discord, generic webhook e.g. Home Assistant)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Any
+
+LOG = logging.getLogger("wake-on-demand")
+
+TARGET_TYPES = ("ntfy", "gotify", "discord", "webhook")
+EVENTS = ("wake", "ready", "timeout", "rejected")
+REJECTED_REPEAT_SECONDS = 3600
+
+TEXTS = {
+    "en": {
+        "wake": ("Waking {server}", "{service} was requested ({trigger}) – magic packet sent."),
+        "ready": ("{server} is up", "{service} answered after {seconds}s."),
+        "timeout": ("{server} did not wake", "{service} was not reachable within {seconds}s."),
+        "rejected": ("Unknown host", "Request for {host} was rejected (proxy {proxy})."),
+        "test": ("wake-on-demand test", "Notifications work."),
+    },
+    "de": {
+        "wake": ("{server} wird geweckt", "{service} wurde aufgerufen ({trigger}) – Magic Packet gesendet."),
+        "ready": ("{server} ist wach", "{service} antwortet nach {seconds} s."),
+        "timeout": ("{server} ist nicht aufgewacht", "{service} war nach {seconds} s nicht erreichbar."),
+        "rejected": ("Unbekannter Host", "Anfrage für {host} wurde abgelehnt (Proxy {proxy})."),
+        "test": ("wake-on-demand Test", "Benachrichtigungen funktionieren."),
+    },
+}
+PRIORITY = {"wake": 3, "ready": 3, "timeout": 4, "rejected": 3, "test": 3}
+TAGS = {"wake": "alarm_clock", "ready": "white_check_mark", "timeout": "warning", "rejected": "no_entry", "test": "bell"}
+
+
+class NotifyError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Target:
+    type: str
+    url: str
+    token: str = ""
+
+
+@dataclass(frozen=True)
+class NotifyConfig:
+    targets: tuple[Target, ...] = ()
+    events: frozenset[str] = field(default_factory=lambda: frozenset({"wake", "timeout"}))
+    language: str = "en"
+
+
+def parse_notifications(raw: Any) -> NotifyConfig:
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise NotifyError("notifications must be a mapping")
+    targets = []
+    for i, t in enumerate(raw.get("targets") or []):
+        if not isinstance(t, dict):
+            raise NotifyError(f"notifications.targets[{i}] must be a mapping")
+        kind = str(t.get("type", "")).strip().lower()
+        url = str(t.get("url", "")).strip()
+        if kind not in TARGET_TYPES:
+            raise NotifyError(f"notifications.targets[{i}].type must be one of {', '.join(TARGET_TYPES)}")
+        if not url.startswith(("http://", "https://")):
+            raise NotifyError(f"notifications.targets[{i}].url must start with http:// or https://")
+        if kind == "gotify" and not t.get("token"):
+            raise NotifyError(f"notifications.targets[{i}]: Gotify needs an app token")
+        targets.append(Target(kind, url, str(t.get("token") or "")))
+    events = {e for e in EVENTS if raw.get(f"on_{e}", e in ("wake", "timeout"))}
+    lang = str(raw.get("language") or "en").lower()
+    return NotifyConfig(tuple(targets), frozenset(events), lang if lang in TEXTS else "en")
+
+
+def _post(url: str, body: bytes, headers: dict[str, str]) -> None:
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=8) as resp:  # noqa: S310 - user-configured URL
+        resp.read(256)
+
+
+def send_to(target: Target, event: str, title: str, message: str, data: dict) -> None:
+    if target.type == "ntfy":
+        headers = {"Title": title.encode("utf-8").decode("latin-1", "replace"),
+                   "Tags": TAGS.get(event, ""), "Priority": str(PRIORITY.get(event, 3))}
+        if target.token:
+            headers["Authorization"] = f"Bearer {target.token}"
+        _post(target.url, message.encode(), headers)
+    elif target.type == "gotify":
+        url = target.url.rstrip("/")
+        if not url.endswith("/message"):
+            url += "/message"
+        url += "?" + urllib.parse.urlencode({"token": target.token})
+        _post(url, json.dumps({"title": title, "message": message, "priority": PRIORITY.get(event, 3) + 2}).encode(),
+              {"Content-Type": "application/json"})
+    elif target.type == "discord":
+        _post(target.url, json.dumps({"content": f"**{title}**\n{message}"}).encode(),
+              {"Content-Type": "application/json"})
+    else:  # webhook (Home Assistant, n8n, …)
+        headers = {"Content-Type": "application/json"}
+        if target.token:
+            headers["Authorization"] = f"Bearer {target.token}"
+        _post(target.url, json.dumps({"event": event, "title": title, "message": message, **data}).encode(), headers)
+
+
+class Notifier:
+    def __init__(self, get_config) -> None:
+        self._get = get_config
+        self._rejected_seen: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def render(cfg: NotifyConfig, event: str, **data: Any) -> tuple[str, str]:
+        title, msg = TEXTS[cfg.language][event]
+        fmt = {k: ("–" if v in (None, "") else v) for k, v in data.items()}
+        return title.format_map(_Default(fmt)), msg.format_map(_Default(fmt))
+
+    def notify(self, event: str, **data: Any) -> None:
+        cfg: NotifyConfig = self._get()
+        if not cfg.targets or event not in cfg.events:
+            return
+        if event == "rejected":
+            host = str(data.get("host", ""))
+            now = time.time()
+            with self._lock:
+                if now - self._rejected_seen.get(host, 0) < REJECTED_REPEAT_SECONDS:
+                    return
+                self._rejected_seen[host] = now
+        title, message = self.render(cfg, event, **data)
+        threading.Thread(target=self._send_all, args=(cfg, event, title, message, data),
+                         daemon=True, name="notify").start()
+
+    @staticmethod
+    def _send_all(cfg: NotifyConfig, event: str, title: str, message: str, data: dict) -> list[dict]:
+        results = []
+        for t in cfg.targets:
+            try:
+                send_to(t, event, title, message, data)
+                results.append({"type": t.type, "ok": True})
+            except Exception as err:  # network errors must never break waking
+                LOG.warning("Notification via %s failed: %s", t.type, err)
+                results.append({"type": t.type, "ok": False, "error": str(err)})
+        return results
+
+    @classmethod
+    def test(cls, cfg: NotifyConfig) -> list[dict]:
+        title, message = cls.render(cfg, "test")
+        return cls._send_all(cfg, "test", title, message, {})
+
+
+class _Default(dict):
+    def __missing__(self, key: str) -> str:
+        return "–"

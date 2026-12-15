@@ -2,15 +2,20 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    WAKE_CONFIG=/config/config.yaml
+    WAKE_CONFIG=/config/config.yaml \
+    WAKE_DATA_DIR=/data \
+    PORT=8080 \
+    DASHBOARD_PORT=8081
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && useradd -r -m -u 10001 wake
-COPY app.py .
+RUN pip install --no-cache-dir -r requirements.txt \
+ && useradd -r -m -u 10001 wake \
+ && mkdir -p /data /config && chown wake:wake /data
+COPY app.py history.py dashboard.py notify.py waiting_page.py gunicorn.conf.py docker-entrypoint.sh ./
+COPY static ./static
 
-USER wake
-EXPOSE 8080
-# One worker keeps the wake cooldown state shared; threads handle concurrent waits.
-CMD ["gunicorn", "--workers", "1", "--threads", "32", "--timeout", "180", "--bind", "0.0.0.0:8080", "app:create_app()"]
-
+# Starts as root only to fix ownership of mounted files, then runs as PUID/PGID (default 10001).
+EXPOSE 8080 8081
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["gunicorn", "--config", "/app/gunicorn.conf.py", "app:create_app()"]
