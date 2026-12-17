@@ -45,7 +45,25 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
 CREATE INDEX IF NOT EXISTS events_kind_ts ON events (kind, ts);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- Daily summaries: kept when the raw events above are pruned (statistics over years).
+CREATE TABLE IF NOT EXISTS daily (
+    day TEXT NOT NULL, server TEXT NOT NULL,
+    wakes_ok INTEGER DEFAULT 0, wakes_timeout INTEGER DEFAULT 0,
+    boot_sum REAL DEFAULT 0, boot_n INTEGER DEFAULT 0,
+    awake_h REAL DEFAULT 0, sleeps INTEGER DEFAULT 0, suppressed INTEGER DEFAULT 0,
+    PRIMARY KEY (day, server)
+);
+-- Energy from a Home Assistant power sensor, integrated every 30 s.
+CREATE TABLE IF NOT EXISTS energy (
+    day TEXT NOT NULL, server TEXT NOT NULL,
+    wh REAL DEFAULT 0, wh_awake REAL DEFAULT 0, awake_s REAL DEFAULT 0, s REAL DEFAULT 0,
+    PRIMARY KEY (day, server)
+);
+CREATE TABLE IF NOT EXISTS config_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, source TEXT, text TEXT NOT NULL
+);
 """
+CONFIG_VERSIONS_KEPT = 50
 
 COLUMNS = ("id", "ts", "last_ts", "kind", "status", "server", "service", "host", "path",
            "user_agent", "client", "proxy", "source", "reason", "wait_seconds", "count")
@@ -127,6 +145,8 @@ class EventStore:
             return int(cur.lastrowid)
 
     def set_retention(self, retention: HistoryConfig) -> None:
+        if retention != self.retention:
+            self.rollup()       # keep the daily numbers of what is about to be pruned
         with self._lock:
             changed = retention != self.retention
             self.retention = retention
@@ -134,6 +154,7 @@ class EventStore:
                 self._prune()
 
     def prune(self) -> dict:
+        self.rollup()
         with self._lock:
             return self._prune()
 
@@ -169,6 +190,11 @@ class EventStore:
                     "DELETE FROM events WHERE id IN (SELECT id FROM events ORDER BY "
                     "CASE WHEN kind IN ('suppressed', 'power', 'rejected') THEN 0 ELSE 1 END, id LIMIT ?)",
                     (n,)).rowcount
+        if removed:
+            # Days before the oldest remaining event are no longer complete: daily summaries rule there.
+            oldest = self._db.execute("SELECT MIN(ts) FROM events").fetchone()[0] or time.time()
+            self._db.execute("INSERT INTO kv (key, value) VALUES ('pruned_before', ?) "
+                             "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(oldest),))
         if removed and self.persistent:
             self._db.execute("PRAGMA incremental_vacuum")
         self._suppress_rows.clear()
@@ -195,6 +221,9 @@ class EventStore:
                 n = self._db.execute("DELETE FROM events WHERE kind = ?", (kind,)).rowcount
             else:
                 n = self._db.execute("DELETE FROM events").rowcount
+                self._db.execute("DELETE FROM daily")
+                self._db.execute("DELETE FROM energy")
+                self._db.execute("DELETE FROM kv WHERE key = 'pruned_before'")
             self._suppress_rows.clear()
             if self.persistent:
                 self._db.execute("VACUUM")
@@ -328,8 +357,8 @@ class EventStore:
                 "rejected_24h": rejected_24h, "top_triggers_7d": top_triggers}
 
 
-    def charts(self, days: int = 30, now: float | None = None) -> dict:
-        """Data for the dashboard charts, bucketed by local day."""
+    def _compute_raw(self, days: int = 30, now: float | None = None) -> dict:
+        """Per-day values from the raw events, bucketed by local day."""
         days = max(1, min(int(days), 366))
         now = now or time.time()
         lt = time.localtime(now)
@@ -421,7 +450,187 @@ class EventStore:
             if i >= 0:
                 supp[i] += count or 1
         return {"days": labels, "servers": servers, "by_hour": by_hour, "sources": sources,
-                "suppressed": supp}
+                "suppressed": supp, "boot_sums": {f"{k}|{i}": [sum(v), len(v)] for (k, i), v in boot_sum.items()}}
+
+    # -- daily rollups ---------------------------------------------------------- #
+    def _first_full_day(self) -> str | None:
+        """First local day whose raw events are complete.
+
+        Without pruning that is the day of the oldest event. Once events were pruned,
+        the day of the cut may be partial, so it starts the day after."""
+        with self._lock:
+            oldest = self._db.execute("SELECT MIN(ts) FROM events").fetchone()[0]
+            cut = self._db.execute("SELECT value FROM kv WHERE key = 'pruned_before'").fetchone()
+        if oldest is None:
+            return None
+        if not cut:
+            return time.strftime("%Y-%m-%d", time.localtime(oldest))
+        lt = time.localtime(max(float(cut[0]), oldest))
+        nxt = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+        return time.strftime("%Y-%m-%d", time.localtime(nxt + 3600))
+
+    def rollup(self, now: float | None = None) -> int:
+        """Store daily summaries for every day the raw events fully cover."""
+        first = self._first_full_day()
+        if not first:
+            return 0
+        now = now or time.time()
+        span = int((now - time.mktime(time.strptime(first, "%Y-%m-%d"))) // 86400) + 2
+        data = self._compute_raw(min(366, max(1, span)), now)
+        rows = []
+        for i, day in enumerate(data["days"]):
+            if day < first:
+                continue
+            for key, v in data["servers"].items():
+                bs = data["boot_sums"].get(f"{key}|{i}", [0, 0])
+                if not (v["wakes_ok"][i] or v["wakes_timeout"][i] or v["awake_hours"][i] or v["sleeps"][i]):
+                    continue
+                rows.append((day, key, v["wakes_ok"][i], v["wakes_timeout"][i], bs[0], bs[1],
+                             v["awake_hours"][i], v["sleeps"][i], 0))
+            if data["suppressed"][i]:
+                rows.append((day, "", 0, 0, 0, 0, 0, 0, data["suppressed"][i]))
+        with self._lock:
+            self._db.execute("DELETE FROM daily WHERE day >= ?", (first,))
+            self._db.executemany("INSERT OR REPLACE INTO daily VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        return len(rows)
+
+    def charts(self, days: int = 30, now: float | None = None) -> dict:
+        """Chart data: raw events where they still exist, daily summaries before that."""
+        data = self._compute_raw(days, now)
+        first = self._first_full_day() or "9999"
+        older = [(i, d) for i, d in enumerate(data["days"]) if d < first]
+        if older:
+            with self._lock:
+                rows = self._db.execute(
+                    "SELECT day, server, wakes_ok, wakes_timeout, boot_sum, boot_n, awake_h, sleeps, suppressed "
+                    "FROM daily WHERE day >= ? AND day < ?", (older[0][1], first)).fetchall()
+            index = {d: i for i, d in older}
+            for day, server, ok, to, bsum, bn, awake, sl, supp in rows:
+                i = index.get(day)
+                if i is None:
+                    continue
+                if not server:
+                    data["suppressed"][i] = supp
+                    continue
+                v = data["servers"].setdefault(server, {
+                    "wakes_ok": [0] * len(data["days"]), "wakes_timeout": [0] * len(data["days"]),
+                    "boot_avg": [None] * len(data["days"]), "awake_hours": [0.0] * len(data["days"]),
+                    "sleeps": [0] * len(data["days"]), "boots": []})
+                v["wakes_ok"][i], v["wakes_timeout"][i] = ok, to
+                v["boot_avg"][i] = round(bsum / bn, 1) if bn else None
+                v["awake_hours"][i], v["sleeps"][i] = round(awake, 2), sl
+        data.pop("boot_sums", None)
+        data["energy"] = self.energy_days(data["days"])
+        data["clients"] = self.top_clients(days, now)
+        return data
+
+    # -- energy ---------------------------------------------------------------------- #
+    def add_energy(self, server: str, watts: float, seconds: float, awake: bool, ts: float | None = None) -> None:
+        day = time.strftime("%Y-%m-%d", time.localtime(ts or time.time()))
+        wh = watts * seconds / 3600
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO energy (day, server, wh, wh_awake, awake_s, s) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(day, server) DO UPDATE SET wh = wh + excluded.wh, wh_awake = wh_awake + excluded.wh_awake, "
+                "awake_s = awake_s + excluded.awake_s, s = s + excluded.s",
+                (day, server, wh, wh if awake else 0, seconds if awake else 0, seconds))
+
+    def energy_days(self, days: list[str]) -> dict:
+        """server -> {kwh: [...], kwh_awake, awake_h_measured, measured_h}"""
+        if not days:
+            return {}
+        with self._lock:
+            rows = self._db.execute("SELECT day, server, wh, wh_awake, awake_s, s FROM energy "
+                                    "WHERE day >= ? AND day <= ?", (days[0], days[-1])).fetchall()
+        idx = {d: i for i, d in enumerate(days)}
+        out: dict[str, dict] = {}
+        for day, server, wh, wh_awake, awake_s, secs in rows:
+            e = out.setdefault(server, {"kwh": [0.0] * len(days), "kwh_awake": 0.0, "awake_h": 0.0,
+                                        "measured_h": 0.0})
+            e["kwh"][idx[day]] = round(wh / 1000, 3)
+            e["kwh_awake"] += wh_awake / 1000
+            e["awake_h"] += awake_s / 3600
+            e["measured_h"] += secs / 3600
+        for e in out.values():
+            total = sum(e["kwh"])
+            avg_awake_w = e["kwh_awake"] * 1000 / e["awake_h"] if e["awake_h"] >= 0.25 else None
+            # Always-on estimate: the average awake power over every measured hour.
+            e["always_on_kwh"] = round(avg_awake_w * e["measured_h"] / 1000, 2) if avg_awake_w else None
+            e["saved_kwh"] = round(e["always_on_kwh"] - total, 2) if avg_awake_w else None
+            e["avg_awake_w"] = round(avg_awake_w, 1) if avg_awake_w else None
+            e["total_kwh"] = round(total, 2)
+            e["kwh_awake"] = round(e["kwh_awake"], 3)
+            e["awake_h"] = round(e["awake_h"], 2)
+            e["measured_h"] = round(e["measured_h"], 2)
+        return out
+
+    def energy_today(self, server: str) -> float:
+        day = time.strftime("%Y-%m-%d")
+        with self._lock:
+            row = self._db.execute("SELECT wh FROM energy WHERE day = ? AND server = ?", (day, server)).fetchone()
+        return round(row[0] / 1000, 3) if row else 0.0
+
+    # -- who wakes the servers --------------------------------------------------------- #
+    def top_clients(self, days: int = 30, now: float | None = None, limit: int = 10) -> list[dict]:
+        since = (now or time.time()) - days * 86400
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT client, user_agent, proxy, COUNT(*) c, MAX(ts) FROM events WHERE kind = 'wake' "
+                "AND source = 'request' AND ts >= ? GROUP BY client, user_agent ORDER BY c DESC LIMIT ?",
+                (since, limit)).fetchall()
+        return [{"client": r[0] or "", "user_agent": r[1] or "", "app": ua_family(r[1] or ""), "proxy": r[2] or "",
+                 "count": r[3], "last": r[4]} for r in rows]
+
+    def boot_median(self, server: str, n: int = 20, exclude_id: int | None = None) -> tuple[float | None, int]:
+        with self._lock:
+            rows = [r[0] for r in self._db.execute(
+                "SELECT wait_seconds FROM events WHERE kind = 'wake' AND status = 'ok' AND server = ? "
+                "AND wait_seconds IS NOT NULL AND id != ? ORDER BY id DESC LIMIT ?",
+                (server, exclude_id or -1, n)).fetchall()]
+        if not rows:
+            return None, 0
+        rows.sort()
+        mid = len(rows) // 2
+        med = rows[mid] if len(rows) % 2 else (rows[mid - 1] + rows[mid]) / 2
+        return med, len(rows)
+
+    # -- export ------------------------------------------------------------------------- #
+    def export_events(self, days: int = 90) -> list[tuple]:
+        since = time.time() - days * 86400
+        with self._lock:
+            return self._db.execute(
+                f"SELECT {', '.join(COLUMNS)} FROM events WHERE ts >= ? ORDER BY id", (since,)).fetchall()
+
+    def export_daily(self) -> list[tuple]:
+        self.rollup()
+        with self._lock:
+            return self._db.execute(
+                "SELECT d.day, d.server, d.wakes_ok, d.wakes_timeout, "
+                "CASE WHEN d.boot_n > 0 THEN ROUND(d.boot_sum / d.boot_n, 1) END, d.awake_h, d.sleeps, d.suppressed, "
+                "ROUND(COALESCE(e.wh, 0) / 1000, 3) FROM daily d LEFT JOIN energy e "
+                "ON e.day = d.day AND e.server = d.server ORDER BY d.day, d.server").fetchall()
+
+    # -- config versions ------------------------------------------------------------------ #
+    def save_config_version(self, text: str, source: str) -> None:
+        with self._lock:
+            last = self._db.execute("SELECT text FROM config_versions ORDER BY id DESC LIMIT 1").fetchone()
+            if last and last[0] == text:
+                return
+            self._db.execute("INSERT INTO config_versions (ts, source, text) VALUES (?, ?, ?)",
+                             (time.time(), source, text))
+            self._db.execute("DELETE FROM config_versions WHERE id <= (SELECT id FROM config_versions "
+                             "ORDER BY id DESC LIMIT 1 OFFSET ?)", (CONFIG_VERSIONS_KEPT,))
+
+    def config_versions(self) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT id, ts, source, LENGTH(text) FROM config_versions "
+                                    "ORDER BY id DESC").fetchall()
+        return [{"id": r[0], "ts": r[1], "source": r[2], "size": r[3]} for r in rows]
+
+    def config_version(self, vid: int) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT text FROM config_versions WHERE id = ?", (vid,)).fetchone()
+        return row[0] if row else None
 
     def metric_counts(self) -> dict:
         with self._lock:
@@ -430,7 +639,30 @@ class EventStore:
                 "SELECT server, status, COUNT(*) FROM events WHERE kind = 'wake' GROUP BY server, status").fetchall()}
             suppressed = q("SELECT COALESCE(SUM(count), 0) FROM events WHERE kind = 'suppressed'").fetchone()[0]
             rejected = q("SELECT COUNT(*) FROM events WHERE kind = 'rejected'").fetchone()[0]
-        return {"wakes": wakes, "suppressed": suppressed, "rejected": rejected}
+            sleeps = {(r[0] or "", r[1] or ""): r[2] for r in q(
+                "SELECT server, status, COUNT(*) FROM events WHERE kind = 'sleep' GROUP BY server, status").fetchall()}
+        return {"wakes": wakes, "suppressed": suppressed, "rejected": rejected, "sleeps": sleeps}
+
+
+_UA_APPS = (
+    ("jellyfin android", "Jellyfin Android"), ("jellyfin-android", "Jellyfin Android"),
+    ("jellyfin ios", "Jellyfin iOS"), ("swiftfin", "Swiftfin"), ("infuse", "Infuse"),
+    ("findroid", "Findroid"), ("jellyfin media player", "Jellyfin Media Player"),
+    ("jellyfin for kodi", "Kodi"), ("kodi", "Kodi"), ("androidtv", "Android TV"), ("tizen", "Samsung TV"),
+    ("webos", "LG TV"), ("jellyseerr", "Jellyseerr"), ("overseerr", "Overseerr"), ("sonarr", "Sonarr"),
+    ("radarr", "Radarr"), ("home assistant", "Home Assistant"), ("homeassistant", "Home Assistant"),
+    ("curl", "curl"), ("python", "Python script"), ("go-http", "Go client"),
+    ("edg/", "Edge"), ("firefox", "Firefox"), ("chrome", "Chrome"), ("safari", "Safari"),
+)
+
+
+def ua_family(ua: str) -> str:
+    """A readable app/browser name from a User-Agent."""
+    low = ua.lower()
+    for needle, name in _UA_APPS:
+        if needle in low:
+            return name
+    return ua.split("/", 1)[0][:40] if ua else ""
 
 
 class LogBuffer(logging.Handler):

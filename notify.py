@@ -14,8 +14,8 @@ from typing import Any
 LOG = logging.getLogger("wake-on-demand")
 
 TARGET_TYPES = ("ntfy", "gotify", "discord", "webhook")
-EVENTS = ("wake", "ready", "timeout", "rejected", "sleep", "sleep_failed", "awake_long")
-DEFAULT_ON = ("wake", "timeout", "sleep_failed", "awake_long")
+EVENTS = ("wake", "ready", "timeout", "rejected", "sleep", "sleep_failed", "awake_long", "slow_boot", "report")
+DEFAULT_ON = ("wake", "timeout", "sleep_failed", "awake_long", "slow_boot")
 REJECTED_REPEAT_SECONDS = 3600
 
 TEXTS = {
@@ -27,6 +27,8 @@ TEXTS = {
         "sleep": ("{server} goes to sleep", "Sleep command sent ({reason})."),
         "sleep_failed": ("{server} could not be put to sleep", "{error}"),
         "awake_long": ("{server} is not sleeping", "{server} has been awake for {hours} h. {hint}"),
+        "slow_boot": ("{server} booted slowly", "{service} took {seconds}s – usually {median}s. Disk or update?"),
+        "report": ("wake-on-demand: your {period}", "{summary}"),
         "test": ("wake-on-demand test", "Notifications work."),
     },
     "de": {
@@ -37,13 +39,16 @@ TEXTS = {
         "sleep": ("{server} geht schlafen", "Schlafbefehl gesendet ({reason})."),
         "sleep_failed": ("{server} konnte nicht schlafen gelegt werden", "{error}"),
         "awake_long": ("{server} schläft nicht", "{server} ist seit {hours} Std. wach. {hint}"),
+        "slow_boot": ("{server} bootet langsam", "{service} brauchte {seconds} s – sonst {median} s. Platte oder Update?"),
+        "report": ("wake-on-demand: deine {period}", "{summary}"),
         "test": ("wake-on-demand Test", "Benachrichtigungen funktionieren."),
     },
 }
 PRIORITY = {"wake": 3, "ready": 3, "timeout": 4, "rejected": 3, "sleep": 2, "sleep_failed": 4,
-            "awake_long": 4, "test": 3}
+            "awake_long": 4, "slow_boot": 4, "report": 2, "test": 3}
 TAGS = {"wake": "alarm_clock", "ready": "white_check_mark", "timeout": "warning", "rejected": "no_entry",
-        "sleep": "zzz", "sleep_failed": "warning", "awake_long": "electric_plug", "test": "bell"}
+        "sleep": "zzz", "sleep_failed": "warning", "awake_long": "electric_plug",
+        "slow_boot": "turtle", "report": "bar_chart", "test": "bell"}
 
 
 class NotifyError(ValueError):

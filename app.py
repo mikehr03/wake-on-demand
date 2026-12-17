@@ -50,7 +50,7 @@ CLIENT_HEADERS = ("X-Forwarded-For", "X-Real-IP")
 DEBUG_HEADERS = URI_HEADERS + METHOD_HEADERS + HOST_HEADERS + CLIENT_HEADERS
 
 # Paths that belong to the forward-auth API (main port).
-API_PREFIXES = ("/forward-auth", "/check/", "/status", "/health", "/metrics")
+API_PREFIXES = ("/forward-auth", "/check/", "/status", "/health", "/metrics", "/relay/")
 
 SERVER_DEFAULTS: dict[str, Any] = {
     "broadcast": "255.255.255.255",
@@ -71,6 +71,28 @@ _KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 # --------------------------------------------------------------------------- #
 class ConfigError(ValueError):
     """Readable configuration problem."""
+
+
+@dataclass(frozen=True)
+class CalendarConfig:
+    entity_id: str
+    before_minutes: float = 10.0
+    match: str = ""          # only events whose title contains this (case-insensitive)
+
+
+@dataclass(frozen=True)
+class PresenceConfig:
+    entities: tuple[str, ...] = ()        # person.* / device_tracker.* – "home" = someone is home
+    away_idle_minutes: float = 0.0        # shorter auto-sleep idle time while nobody is home
+    wake_on_arrival: tuple[str, ...] = () # server keys to wake when the first person comes home
+
+
+@dataclass(frozen=True)
+class ReportConfig:
+    weekly: bool = False
+    monthly: bool = False
+    time: int = 8 * 60                    # minutes since midnight
+    weekday: int = 0                      # 0 = Monday
 
 
 @dataclass(frozen=True)
@@ -96,6 +118,13 @@ class Server:
     wake_schedule: tuple[timeplan.Point, ...] = ()
     awake_warning_hours: float = 0.0                 # 0 = no warning
     depends_on: tuple[str, ...] = ()
+    # PR4 options – all off unless configured
+    busy_checks: tuple = ()                          # busy.BusyCheck
+    power_sensor: str = ""                           # HA sensor in W, for energy/costs
+    awake_above_watts: float = 0.0                   # >0: awake when the sensor reads more
+    calendar: CalendarConfig | None = None
+    backup_windows: tuple[timeplan.Window, ...] = ()
+    wake_relay: power.RelayConfig | None = None
 
     def in_quiet_hours(self, now: time.struct_time | None = None) -> bool:
         return timeplan.in_any(self.quiet_hours, now)
@@ -133,6 +162,11 @@ class Config:
     homeassistant: power.HAConfig = field(default_factory=power.HAConfig)
     mqtt: Any = None             # mqtt_ha.MQTTConfig | None
     history: HistoryConfig = field(default_factory=HistoryConfig)
+    price_per_kwh: float = 0.0
+    currency: str = "€"
+    presence: PresenceConfig | None = None
+    reports: ReportConfig = field(default_factory=ReportConfig)
+    boot_warning_factor: float = 0.0      # >0: warn when a boot takes this many times the median
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
@@ -293,8 +327,23 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         ha = power.parse_ha(raw.get("homeassistant"), os.environ.get("HASS_TOKEN"))
     except power.PowerError as err:
         raise ConfigError(str(err)) from None
+    try:
+        energy = raw.get("energy") or {}
+        price = float(energy.get("price_per_kwh") or 0)
+        currency = str(energy.get("currency") or "€")
+        boot_factor = float((raw.get("boot_warning") or {}).get("factor") or 0)
+    except (TypeError, ValueError, AttributeError):
+        raise ConfigError("energy.price_per_kwh and boot_warning.factor must be numbers") from None
+    if boot_factor and boot_factor < 1.2:
+        raise ConfigError("boot_warning.factor must be at least 1.2 (e.g. 2 = twice the usual boot time)")
+    presence = _parse_presence(raw.get("presence"), servers)
+    reports = _parse_reports(raw.get("reports"))
+    if presence and not ha.enabled:
+        raise ConfigError("presence uses Home Assistant – set homeassistant.url and token")
     for server in servers.values():
-        needs_ha = server.uses_ha_wake or (server.sleep and server.sleep.method == "homeassistant")
+        needs_ha = (server.uses_ha_wake or (server.sleep and server.sleep.method == "homeassistant")
+                    or server.power_sensor or server.calendar
+                    or any(c.type == "homeassistant" for c in server.busy_checks))
         if needs_ha and not ha.enabled:
             raise ConfigError(f"servers.{server.key} uses Home Assistant – set homeassistant.url and token "
                               "(or the HASS_TOKEN environment variable)")
@@ -322,7 +371,48 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         homeassistant=ha,
         mqtt=mqtt_cfg,
         history=history_cfg,
+        price_per_kwh=price,
+        currency=currency,
+        presence=presence,
+        reports=reports,
+        boot_warning_factor=boot_factor,
     )
+
+
+def _parse_presence(raw: Any, servers: dict) -> PresenceConfig | None:
+    if not raw:
+        return None
+    if not isinstance(raw, dict):
+        raise ConfigError("presence must be a mapping (entities, away_idle_minutes, wake_on_arrival)")
+    ents = raw.get("entities") or []
+    if isinstance(ents, str):
+        ents = [e for e in re.split(r"[,\s]+", ents) if e]
+    ents = tuple(str(e).strip() for e in ents if str(e).strip())
+    if not ents:
+        return None
+    arrive = raw.get("wake_on_arrival") or []
+    if isinstance(arrive, str):
+        arrive = [a for a in re.split(r"[,\s]+", arrive) if a]
+    arrive = tuple(str(a).strip().lower() for a in arrive)
+    for a in arrive:
+        if a not in servers:
+            raise ConfigError(f"presence.wake_on_arrival: unknown server '{a}'")
+    return PresenceConfig(ents, _float_opt(raw, "away_idle_minutes", "presence"), arrive)
+
+
+def _parse_reports(raw: Any) -> ReportConfig:
+    if not raw:
+        return ReportConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError("reports must be a mapping (weekly, monthly, time, weekday)")
+    try:
+        point = timeplan.parse_points(str(raw.get("time") or "08:00"), "reports.time")[0]
+        day = timeplan.parse_days(str(raw.get("weekday") or "mon"))
+    except (timeplan.RuleError, IndexError) as err:
+        raise ConfigError(f"reports: {err}") from None
+    if len(day) != 1:
+        raise ConfigError("reports.weekday must be one day, e.g. mon")
+    return ReportConfig(bool(raw.get("weekly")), bool(raw.get("monthly")), point.minute, next(iter(day)))
 
 
 def _float_opt(raw: dict, key: str, where: str) -> float:
@@ -357,7 +447,26 @@ def _parse_server_options(s: dict, where: str) -> dict:
     deps = s.get("depends_on") or []
     if isinstance(deps, str):
         deps = [d for d in re.split(r"[,\s]+", deps) if d]
+    try:
+        from busy import parse_busy
+        checks = parse_busy(s.get("busy_checks"), f"{where}.busy_checks")
+        backups = timeplan.parse_windows(s.get("backup_windows"), f"{where}.backup_windows")
+        relay = power.parse_relay(s.get("wake_relay"), f"{where}.wake_relay")
+    except (power.PowerError, timeplan.RuleError) as err:
+        raise ConfigError(str(err)) from None
+    cal = s.get("calendar")
+    calendar = None
+    if isinstance(cal, str):
+        cal = {"entity_id": cal}
+    if cal:
+        if not isinstance(cal, dict) or not str(cal.get("entity_id") or "").startswith("calendar."):
+            raise ConfigError(f"{where}.calendar.entity_id must be a calendar entity, e.g. calendar.movie_night")
+        calendar = CalendarConfig(str(cal["entity_id"]).strip(), _float_opt(cal, "before_minutes", where) or
+                                  (10.0 if "before_minutes" not in cal else 0.0), str(cal.get("match") or "").strip())
     return dict(
+        busy_checks=checks, power_sensor=str(s.get("power_sensor") or "").strip(),
+        awake_above_watts=_float_opt(s, "awake_above_watts", where), calendar=calendar,
+        backup_windows=backups, wake_relay=relay,
         wake_method=method, ha_wake=ha_wake, sleep=sleep, auto_sleep_minutes=idle,
         wake_schedule=schedule, awake_warning_hours=_float_opt(s, "awake_warning_hours", where),
         depends_on=tuple(str(d).strip().lower() for d in deps if str(d).strip()),
@@ -497,7 +606,13 @@ class Waker:
     def send_wake(self) -> None:
         """Magic packet and/or Home Assistant call, as configured. Errors are logged."""
         s = self.server
-        if s.uses_wol:
+        if s.uses_wol and s.wake_relay:
+            try:
+                power.relay_wake(s.wake_relay, s.mac, s.broadcast, s.wake_port, s.wake_packets)
+                LOG.info("Wake of %s relayed through %s", s.name, s.wake_relay.url)
+            except Exception as err:  # noqa: BLE001
+                LOG.warning("Relay %s for %s failed: %s", s.wake_relay.url, s.name, err)
+        elif s.uses_wol:
             try:
                 self.send_magic_packets()
             except OSError:
@@ -669,9 +784,18 @@ class State:
             return
         self.events.finish_wake(event_id, ok, elapsed)
         server = self.cfg.servers.get(svc.server)
-        self.notifier.notify("ready" if ok else "timeout", server=server.name if server else svc.server,
-                             service=svc.name, seconds=round(elapsed, 1))
+        name = server.name if server else svc.server
+        self.notifier.notify("ready" if ok else "timeout", server=name, service=svc.name, seconds=round(elapsed, 1))
         self._emit("ready" if ok else "timeout", svc.server, service=svc.key, seconds=round(elapsed, 1))
+        factor = self.cfg.boot_warning_factor
+        if ok and factor:
+            median, n = self.events.boot_median(svc.server, exclude_id=event_id)
+            if median and n >= 5 and elapsed > factor * median and elapsed - median > 15:
+                LOG.warning("%s took %.0f s to boot – usually %.0f s", name, elapsed, median)
+                self.events.record_warning(svc.server, f"slow boot {elapsed:.0f} s (usually {median:.0f} s)")
+                self.notifier.notify("slow_boot", server=name, service=svc.name, seconds=round(elapsed),
+                                     median=round(median))
+                self._emit("slow_boot", svc.server, seconds=round(elapsed), median=round(median))
 
     def wake_service(self, svc: Service, *, source: str, client: str = "", wait: bool = True
                      ) -> tuple[bool, float, bool] | None:
@@ -835,7 +959,7 @@ def _label(value: str) -> str:
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
 
-def render_metrics(state: "State", events: EventStore) -> str:
+def render_metrics(state: "State", events: EventStore, auto: Any = None) -> str:
     """Prometheus text format, no client library needed."""
     cfg, wakers = state.snapshot()
     probes = {k: _PROBES.submit(wakers[s.server].service_up, s, 0.5) for k, s in cfg.services.items()}
@@ -869,6 +993,40 @@ def render_metrics(state: "State", events: EventStore) -> str:
             "# HELP wake_on_demand_rejected_total Requests for unknown hosts (stored history).",
             "# TYPE wake_on_demand_rejected_total counter",
             f"wake_on_demand_rejected_total {counts['rejected']}"]
+    out += ["# HELP wake_on_demand_sleeps_total Sleep commands in the stored history by result.",
+            "# TYPE wake_on_demand_sleeps_total counter"]
+    out += [f'wake_on_demand_sleeps_total{{server="{_label(srv)}",result="{_label(res)}"}} {n}'
+            for (srv, res), n in sorted(counts.get("sleeps", {}).items())]
+    out += ["# HELP wake_on_demand_keep_awake_seconds Seconds of keep-awake left (0 = off).",
+            "# TYPE wake_on_demand_keep_awake_seconds gauge"]
+    out += [f'wake_on_demand_keep_awake_seconds{{server="{_label(k)}"}} {state.keep_awake_left(k):.0f}'
+            for k in cfg.servers]
+    out += ["# HELP wake_on_demand_energy_today_kwh Energy measured today (Home Assistant power sensor).",
+            "# TYPE wake_on_demand_energy_today_kwh gauge"]
+    out += [f'wake_on_demand_energy_today_kwh{{server="{_label(k)}"}} {events.energy_today(k)}'
+            for k, s in cfg.servers.items() if s.power_sensor]
+    if auto is not None:
+        now = time.time()
+        out += ["# HELP wake_on_demand_server_up Server is awake (1) or asleep/off (0), as the background loop saw it.",
+                "# TYPE wake_on_demand_server_up gauge"]
+        out += [f'wake_on_demand_server_up{{server="{_label(k)}"}} {int(bool(auto.up.get(k)))}' for k in cfg.servers]
+        out += ["# HELP wake_on_demand_awake_seconds Seconds since the server came up (0 when asleep).",
+                "# TYPE wake_on_demand_awake_seconds gauge"]
+        out += [f'wake_on_demand_awake_seconds{{server="{_label(k)}"}} '
+                f'{(now - auto.awake_since[k]) if k in auto.awake_since else 0:.0f}' for k in cfg.servers]
+        out += ["# HELP wake_on_demand_idle_seconds Seconds since the last real request.",
+                "# TYPE wake_on_demand_idle_seconds gauge"]
+        out += [f'wake_on_demand_idle_seconds{{server="{_label(k)}"}} {auto.idle_for(k, now):.0f}' for k in cfg.servers]
+        out += ["# HELP wake_on_demand_power_watts Current power from the Home Assistant sensor.",
+                "# TYPE wake_on_demand_power_watts gauge"]
+        out += [f'wake_on_demand_power_watts{{server="{_label(k)}"}} {w}' for k, w in auto.watts.items()]
+        out += ["# HELP wake_on_demand_sleep_blocked Something keeps the server awake (calendar, backup, busy).",
+                "# TYPE wake_on_demand_sleep_blocked gauge"]
+        out += [f'wake_on_demand_sleep_blocked{{server="{_label(k)}"}} '
+                f'{int(bool(auto.holds.get(k)) or now < auto.busy_until.get(k, 0))}' for k in cfg.servers]
+        if auto.home is not None:
+            out += ["# HELP wake_on_demand_someone_home Presence from Home Assistant.",
+                    "# TYPE wake_on_demand_someone_home gauge", f"wake_on_demand_someone_home {int(auto.home)}"]
     return "\n".join(out) + "\n"
 
 
@@ -1023,6 +1181,33 @@ def create_app(
             status="ready" if ok else "unavailable", service=svc.key, wait_seconds=round(elapsed, 1),
         )
 
+    @app.post("/relay/wake")
+    def relay_wake():
+        # Lets another wake-on-demand (in a different VLAN) send a magic packet in this
+        # network. Only with an API token – otherwise anyone could wake machines here.
+        if not state.cfg.api_token:
+            return _reply(403, status="forbidden", error="Set WAKE_API_TOKEN to use the relay.")
+        if not token_ok():
+            return _reply(401, status="unauthorized")
+        body = request.get_json(silent=True) or {}
+        try:
+            mac = str(body.get("mac", ""))
+            _normalize_mac(mac)
+            broadcast = str(body.get("broadcast") or SERVER_DEFAULTS["broadcast"])
+            socket.inet_aton(broadcast)
+            port = int(body.get("port") or 9)
+            packets = max(1, min(int(body.get("packets") or 3), 10))
+        except (ValueError, OSError, ConfigError):
+            return _reply(400, status="error", error="mac, broadcast and port must be valid")
+        relay = Waker(Server(key="relay", name=f"relay {mac}", mac=mac, ip="0.0.0.0", broadcast=broadcast,
+                             wake_port=port, wake_packets=packets))
+        try:
+            relay.send_magic_packets()
+        except OSError as err:
+            return _reply(502, status="error", error=str(err))
+        LOG.info("Relayed wake for %s via %s (asked by %s)", mac, broadcast, request.remote_addr)
+        return _reply(200, status="sent")
+
     @app.get("/health")
     def health():
         # Liveness of this service only – never wakes or probes the target.
@@ -1047,7 +1232,7 @@ def create_app(
     def metrics():
         if not token_ok() and not _bearer_ok(state.cfg.api_token):
             return Response("unauthorized\n", 401, mimetype="text/plain")
-        return Response(render_metrics(state, events), mimetype="text/plain; version=0.0.4")
+        return Response(render_metrics(state, events, automation), mimetype="text/plain; version=0.0.4")
 
     from dashboard import register_dashboard
     register_dashboard(app, password=dashboard_password)
