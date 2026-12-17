@@ -24,8 +24,10 @@ Browser ──► Reverse proxy ──forward-auth──► wake-on-demand ─�
 I use it to keep my storage/media server in S3 sleep most of the day while Jellyfin and
 Seerr stay reachable from anywhere.
 
-Since 1.1 it comes with a **web dashboard** for status, history, logs and settings – no more
-terminal for day-to-day use.
+It comes with a **web dashboard** for status, history, statistics, logs and settings – no
+more terminal for day-to-day use. Since 1.4 it can also **put servers back to sleep**, talks
+to **Home Assistant** (MQTT discovery, energy, presence, calendar, UPS) and checks its own
+setup. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 | Overview | Overview (dark, German) |
 |---|---|
@@ -34,6 +36,8 @@ terminal for day-to-day use.
 | ![Settings editor](docs/screenshots/settings.png) | ![Waiting page shown while the server boots](docs/screenshots/waiting-page.png) |
 | **Statistics** | **Sleep, schedule & power settings** |
 | ![Statistics with wakes per day, awake hours, boot times and a weekday/hour heatmap](docs/screenshots/statistics.png) | ![Server settings with quiet hours, scheduled wake, auto-sleep and dependencies](docs/screenshots/settings-power.png) |
+| **Day timeline** | **Self-check** |
+| ![Timeline of one day: when each server was awake, every wake, sleep and warning](docs/screenshots/timeline.png) | ![Self-check of files, network path, SSH key, Home Assistant entities and services](docs/screenshots/self-check.png) |
 
 > **Using Zoraxy?** There is also a native plugin:
 > **[zoraxy-wake-on-demand](https://github.com/mikehr03/zoraxy-wake-on-demand)** – no extra
@@ -77,7 +81,18 @@ live anywhere, it only needs to reach wake-on-demand over HTTP.
   Assistant as wake/sleep backend (smart plug, WoL switch, scripts)
 - **Statistics** – wakes per day, awake hours, boot times, when wakes happen; retention by
   days and size; **"not sleeping" warning**
-- **Installable as an app** on phones (PWA), **SSO login** through Authelia or Authentik
+- **Energy and costs** from a Home Assistant power sensor (fixed or dynamic price), savings
+  compared with running around the clock
+- **Smarter auto-sleep** – busy checks (Jellyfin playback, a command, an HA entity), calendar
+  events, presence, backup windows
+- **Safety nets** – UPS protection (no wakes on battery, sleep after a delay), emergency power
+  cycle through a smart plug, wake limit per client
+- **Statistics over years** – daily summaries, day timeline, boot time trend, who wakes the
+  servers, weekly/monthly reports, CSV export, Grafana dashboard
+- **Self-check** of the whole setup, sleep method test, **audit log**, **live updates**,
+  config history with diff and restore
+- **Installable as an app** on phones (PWA), **SSO login** through Authelia or Authentik with
+  admin/user roles
 - Optional token for the manual `/check/<service>` and `/status` endpoints
 - Docker image runs as non-root
 
@@ -104,17 +119,26 @@ docker run -d --name wake-on-demand --network host --restart unless-stopped \
   ghcr.io/mikehr03/wake-on-demand:1
 ```
 
-Image tags: `1` (latest 1.x, recommended), `1.2`, `1.2.0`, `latest`.
+Image tags: `1` (latest 1.x, recommended), `1.4`, `1.4.0`, `latest`.
 
 `--network host` is required so the broadcast reaches your LAN. The forward-auth API listens
 on port `8080`, the dashboard on port `8081`.
 
 To build it yourself instead: `git clone` this repo and use `build: .` in the compose file.
 
-### Upgrading from 1.1
+### Upgrading from 1.1 to 1.4
 
-1.2 is a drop-in update: nothing changes until you turn on the new options. New in the
-image: `openssh-client` (for "sleep via SSH") and `paho-mqtt`.
+1.4 is the next release after 1.1 and a drop-in update: your `config.yaml` keeps working and
+nothing changes until you turn on the new options.
+
+1. `docker compose pull && docker compose up -d` (the `:1` tag picks it up).
+2. Make sure `TZ` is set (quiet hours, schedules, timeline) and `/data` is mounted writable
+   (history, statistics, audit log, config versions).
+3. Optional: mount an SSH key for "sleep via SSH" (see `docker-compose.yml`) and set
+   `HASS_TOKEN` / `MQTT_PASSWORD` for Home Assistant.
+4. Open **Settings → Self-check** in the dashboard – it lists anything that is missing.
+
+New in the image: `openssh-client` (for "sleep via SSH") and `paho-mqtt`.
 
 ### Upgrading from 1.0
 
@@ -162,14 +186,16 @@ light, dark and automatic theme; both are switchable in the header and remembere
   that poll in the background show up there; one click adds their path or User-Agent to the
   ignore rules.
 - **History** – wakes (with host, path, User-Agent, client and which proxy asked),
-  suppressed requests, unknown hosts, sleeps, on/off records and config changes. Stored in
-  SQLite under `/data` (90 days by default, adjustable).
-- **Statistics** – charts for wakes, awake time and boot times (see below).
+  suppressed requests, unknown hosts, sleeps, on/off records, warnings, config changes and the
+  audit log (who did what). Stored in SQLite under `/data` (90 days by default, adjustable).
+- **Statistics** – day timeline, charts for wakes, awake time, boot times and energy, boot
+  time trend, who wakes the servers, CSV export (see below).
 - **Logs** – live log view with filter, instead of `docker logs -f`.
 - **Settings** – servers, services, hostnames, timeouts and ignore rules as a form. Saving
   validates the config, writes `config.yaml` (previous version kept as `config.yaml.bak`)
   and applies it immediately. Comments in `config.yaml` are not kept when the dashboard
-  saves it. Mount the file with `:ro` to make it read-only in the dashboard.
+  saves it. Mount the file with `:ro` to make it read-only in the dashboard. The YAML view
+  keeps earlier versions; **Self-check** tests the whole setup.
 
 ### Extras
 
@@ -180,8 +206,8 @@ light, dark and automatic theme; both are switchable in the header and remembere
   Traefik, Caddy and nginx `auth_request` with an error page do). Turn it off with
   `forward_auth.waiting_page: false`.
 - **Quiet hours** – `quiet_hours: "01:00-07:00"` per server: no automatic wakes in that
-  window (container time, set `TZ`), "Wake now" still works. Since 1.2 several windows and
-  days are possible, see below.
+  window (container time, set `TZ`), "Wake now" still works. Several windows and days are
+  possible, see below.
 - **Notifications** – ntfy, Gotify, Discord or any JSON webhook (e.g. Home Assistant) on
   wake started / server up / timeout / unknown host, with a test button.
 - **Proxy names** – `proxies: {"10.0.20.2": "DMZ Zoraxy"}` so the history shows which proxy
@@ -192,7 +218,7 @@ light, dark and automatic theme; both are switchable in the header and remembere
 - **Prometheus** – `GET /metrics` on the API port (token-protected like `/status`, also as
   `Authorization: Bearer <token>`).
 
-### Sleep, schedules and Home Assistant (1.2)
+### Sleep, schedules and Home Assistant
 
 Everything in this section is **off until you configure it** for a server.
 
@@ -246,7 +272,7 @@ Everything in this section is **off until you configure it** for a server.
   Browsers only offer this over HTTPS (or `localhost`), so put the dashboard behind your
   internal reverse proxy with a certificate.
 
-### Energy, calendar, presence and more (1.3)
+### Energy, calendar, presence and more
 
 Again: everything is **off until configured**.
 
@@ -309,7 +335,7 @@ Again: everything is **off until configured**.
   YAML view lists the versions, shows a diff against the current file (secrets masked) and
   restores a version with one click.
 
-### Diagnosis, safety and live view (1.4)
+### Diagnosis, safety and live view
 
 All new options are off unless configured.
 
@@ -441,6 +467,7 @@ save in the dashboard it is rewritten in the `servers:` layout.
 | `MQTT_PASSWORD` | – | MQTT password (instead of `mqtt.password`) |
 | `DASHBOARD_AUTH_HEADER` … | – | SSO through Authelia/Authentik, see above |
 | `WAKE_BACKGROUND` | `1` | `0` turns off the background loop (auto-sleep, schedules, MQTT) |
+| `WAKE_VERSION` | set by the image | Version shown in the self-check |
 
 ## Security notes
 
@@ -455,6 +482,8 @@ save in the dashboard it is rewritten in the `servers:` layout.
 pip install -r requirements.txt pytest
 pytest
 ```
+
+Changes per version are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
