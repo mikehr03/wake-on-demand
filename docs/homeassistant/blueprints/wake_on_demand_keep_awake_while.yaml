@@ -1,0 +1,40 @@
+blueprint:
+  name: wake-on-demand – keep a server awake while something is on
+  description: >-
+    Keeps a server awake for as long as an entity is on (a gaming PC, a backup
+    sensor, a "movie night" input boolean …) and releases it afterwards, so
+    auto-sleep takes over again.
+  domain: automation
+  source_url: https://github.com/mikehr03/wake-on-demand/blob/main/docs/homeassistant/blueprints/wake_on_demand_keep_awake_while.yaml
+  input:
+    condition_entity:
+      name: While this is on
+      selector:
+        entity: {}
+    keep_awake:
+      name: Keep-awake number of the server
+      description: e.g. number.wod_big_keep_awake
+      selector:
+        entity:
+          filter:
+            - domain: number
+              integration: mqtt
+
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: !input condition_entity
+    to: "on"
+    id: "on"
+  - trigger: state
+    entity_id: !input condition_entity
+    from: "on"
+    id: "off"
+
+actions:
+  - action: number.set_value
+    target:
+      entity_id: !input keep_awake
+    data:
+      # 48 h is the number's maximum; it is set again on every "on".
+      value: "{{ 48 if trigger.id == 'on' else 0 }}"

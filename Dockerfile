@@ -9,10 +9,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+# openssh-client: optional "sleep via SSH"
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir -r requirements.txt \
  && useradd -r -m -u 10001 wake \
  && mkdir -p /data /config && chown wake:wake /data
-COPY app.py history.py dashboard.py notify.py waiting_page.py gunicorn.conf.py docker-entrypoint.sh ./
+COPY app.py history.py dashboard.py notify.py waiting_page.py timeplan.py power.py automation.py mqtt_ha.py busy.py \
+     gunicorn.conf.py docker-entrypoint.sh ./
 COPY static ./static
 
 # Starts as root only to fix ownership of mounted files, then runs as PUID/PGID (default 10001).

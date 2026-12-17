@@ -1,0 +1,70 @@
+# Home Assistant dashboard card for one server (wake-on-demand via MQTT).
+# Replace "big" with your server key. Paste into a dashboard: Edit → + Add card →
+# Manual. Uses only built-in cards (tile, entities, history-graph).
+type: vertical-stack
+cards:
+  - type: tile
+    entity: sensor.wod_big_status
+    name: Big
+    icon: mdi:server
+  - type: tile
+    entity: number.wod_big_keep_awake
+    name: Keep awake (h)
+    icon: mdi:coffee
+    features:
+      - type: numeric-input
+        style: buttons
+  - type: horizontal-stack
+    cards:
+      - type: button
+        entity: button.wod_big_wake
+        name: Wake
+        icon: mdi:power
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target: {entity_id: button.wod_big_wake}
+      - type: button
+        entity: button.wod_big_sleep
+        name: Sleep
+        icon: mdi:power-sleep
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target: {entity_id: button.wod_big_sleep}
+          confirmation:
+            text: "Put Big to sleep now?"
+        hold_action: {action: more-info}
+  - type: entities
+    state_color: true
+    entities:
+      - entity: binary_sensor.wod_big_awake
+        name: Awake
+      - entity: sensor.wod_big_awake_since
+        name: Awake since
+        format: relative
+      - entity: sensor.wod_big_sleep_in_minutes
+        name: Auto-sleep in
+      - entity: sensor.wod_big_held_by
+        name: Kept awake by
+      - entity: sensor.wod_big_last_boot_seconds
+        name: Last boot time
+      - entity: sensor.wod_big_next_scheduled_wake
+        name: Next scheduled wake
+        format: relative
+      - entity: sensor.wod_big_energy_today
+        name: Energy today
+      - entity: sensor.wod_big_cost_today
+        name: Cost today
+      - type: divider
+      - entity: switch.wod_big_auto_sleep
+        name: Auto-sleep
+      - entity: switch.wod_big_wake_schedule
+        name: Scheduled wake
+      - entity: switch.wod_big_quiet_hours
+        name: Quiet hours
+  - type: history-graph
+    hours_to_show: 48
+    entities:
+      - entity: binary_sensor.wod_big_awake
+        name: Awake
