@@ -3,7 +3,8 @@ blueprint:
   description: >-
     Sends a notification (e.g. to the Home Assistant app) when wake-on-demand
     reports an event for a server: woke up, did not wake, went to sleep, sleep
-    failed, not sleeping for hours, slow boot, busy. Uses the event entity of the
+    failed, not sleeping for hours, slow boot, busy, power cycled through the
+    smart plug. Uses the event entity of the
     MQTT integration (event.wod_<server>_event).
   domain: automation
   source_url: https://github.com/mikehr03/wake-on-demand/blob/main/docs/homeassistant/blueprints/wake_on_demand_notify.yaml
@@ -18,7 +19,7 @@ blueprint:
               integration: mqtt
     event_types:
       name: Events
-      default: [timeout, sleep_failed, awake_long, slow_boot]
+      default: [timeout, sleep_failed, awake_long, slow_boot, power_cycle]
       selector:
         select:
           multiple: true
@@ -39,6 +40,8 @@ blueprint:
               value: slow_boot
             - label: Sleep postponed (busy)
               value: busy
+            - label: Power cycled via smart plug
+              value: power_cycle
             - label: Powered on
               value: power_up
             - label: Powered off
@@ -77,4 +80,5 @@ actions:
         {% elif e == 'slow_boot' %}booted in {{ a.seconds }} s – usually {{ a.median }} s
         {% elif e == 'busy' %}stays awake: {{ a.reason }}
         {% elif e == 'wake' %}is being woken ({{ a.trigger }})
+        {% elif e == 'power_cycle' %}did not wake – power cycled via {{ a.entity }}
         {% else %}{{ e }}{% endif %}
