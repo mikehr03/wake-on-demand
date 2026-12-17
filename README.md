@@ -208,6 +208,12 @@ light, dark and automatic theme; both are switchable in the header and remembere
 - **Quiet hours** – `quiet_hours: "01:00-07:00"` per server: no automatic wakes in that
   window (container time, set `TZ`), "Wake now" still works. Several windows and days are
   possible, see below.
+- **Exceptions to quiet hours** – make quiet hours apply only from outside:
+  `quiet_hours_except: {proxies: ["Internal Zoraxy"], clients: [192.168.0.0/16]}` per server,
+  or under `forward_auth` for all servers. Requests through a listed proxy (IP, network or a
+  name from `proxies:`) or from a listed client network still wake the server. Client IPs
+  come from `X-Forwarded-For` / `X-Real-IP`, so only use `clients` if your proxy sets that
+  header itself; matching the proxy is the safer choice.
 - **Notifications** – ntfy, Gotify, Discord or any JSON webhook (e.g. Home Assistant) on
   wake started / server up / timeout / unknown host, with a test button.
 - **Proxy names** – `proxies: {"10.0.20.2": "DMZ Zoraxy"}` so the history shows which proxy

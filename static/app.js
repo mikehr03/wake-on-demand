@@ -396,6 +396,13 @@ const DE = {
   "backup": "Backup",
   "Only admins can do this": "Nur Admins dürfen das",
   // PR 5
+  "Quiet hours don't apply to requests through these proxies": "Ruhezeiten gelten nicht für Anfragen über diese Proxys",
+  "…or from these clients (IP or network)": "…oder von diesen Clients (IP oder Netz)",
+  "Exceptions to quiet hours (all servers)": "Ausnahmen von den Ruhezeiten (alle Server)",
+  "Requests through these proxies still wake": "Anfragen über diese Proxys wecken trotzdem",
+  "Requests from these clients still wake": "Anfragen von diesen Clients wecken trotzdem",
+  "So quiet hours only apply from outside: e.g. the internal proxy, or your home networks. Proxies: IP, network or a name from the list above. Clients: IP or network, taken from X-Forwarded-For – only reliable if your proxy sets that header itself. A server's own exceptions replace these.": "Damit gelten Ruhezeiten nur von außen: z. B. für den internen Proxy oder deine Heimnetze. Proxys: IP, Netz oder ein Name aus der Liste oben. Clients: IP oder Netz aus X-Forwarded-For – nur verlässlich, wenn dein Proxy diesen Header selbst setzt. Eigene Ausnahmen eines Servers ersetzen diese.",
+  "except {list}": "außer {list}",
   "Live updates on": "Live-Updates an",
   "Live updates off – refreshing every 5 s": "Live-Updates aus – Aktualisierung alle 5 s",
   "UPS on battery": "USV im Akkubetrieb",
@@ -755,7 +762,8 @@ function serverCard(s) {
     meta.push([t("Keep awake"), forever ? t("Until switched off") : t("Kept awake until {t}", { t: fmtClockShort(s.keep_awake_until) })]);
   }
   if (s.wake_schedule.length) meta.push([t("Scheduled wake"), `${esc(s.wake_schedule.join(", "))}${s.switches.wake_schedule ? (s.next_wake ? ` · <span class="muted">${t("Next scheduled wake")}: ${fmtTime(s.next_wake)}</span>` : "") : ` · ${t("off")}`}`]);
-  if (s.quiet_hours) meta.push([t("Quiet hours"), `${esc(s.quiet_hours)}${s.switches.quiet_hours ? "" : ` · ${t("off")}`}`]);
+  if (s.quiet_hours) meta.push([t("Quiet hours"), `${esc(s.quiet_hours)}${s.switches.quiet_hours ? "" : ` · ${t("off")}`}`
+    + ((s.quiet_hours_except || []).length ? `<br><span class="muted">${esc(t("except {list}", { list: s.quiet_hours_except.join(", ") }))}</span>` : "")]);
   if (s.watts != null || s.energy_today_kwh != null) {
     const cur = overviewMeta.energy || {};
     meta.push([t("Power"), esc(t("{w} W · today {kwh} kWh", { w: s.watts != null ? Math.round(s.watts) : "–", kwh: (s.energy_today_kwh || 0).toFixed(2) }))
@@ -1175,6 +1183,8 @@ function renderConfig(cfg) {
   $("#ignoreUAs").value = (cfg.forward_auth.ignore_wake_user_agents || []).join("\n");
   $("#waitingPage").checked = cfg.forward_auth.waiting_page !== false;
   $("#wakeLimit").value = cfg.forward_auth.wake_limit_per_day || "";
+  const gqe = cfg.forward_auth.quiet_hours_except || {};
+  $("#qeProxies").value = (gqe.proxies || []).join(", "); $("#qeClients").value = (gqe.clients || []).join(", ");
   $("#proxies").value = Object.entries(cfg.proxies || {}).map(([ip, name]) => `${ip} = ${name}`).join("\n");
   const n = cfg.notifications || {};
   $$("[data-n]").forEach((c) => { c.checked = !!n[c.dataset.n]; });
@@ -1254,6 +1264,9 @@ function serverForm(key, s) {
   const set = (f, v) => { const i = $(`[data-f="${f}"]`, node); if (i) i.value = v ?? ""; };
   set("key", key); set("name", s.name); set("mac", s.mac); set("ip", s.ip);
   set("quiet_hours", (s.quiet_hours || []).join("\n"));
+  const qe = s.quiet_hours_except || {};
+  set("quiet_hours_except.proxies", (qe.proxies || []).join(", "));
+  set("quiet_hours_except.clients", (qe.clients || []).join(", "));
   set("wake_schedule", (s.wake_schedule || []).join("\n"));
   set("depends_on", (s.depends_on || []).join(", "));
   set("awake_warning_hours", s.awake_warning_hours || "");
@@ -1354,6 +1367,8 @@ const splitLines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 function serverOptions(node, s) {
   const val = (f) => $(`[data-f="${f}"]`, node).value.trim();
   s.quiet_hours = splitLines($('[data-f="quiet_hours"]', node).value);
+  const list = (v) => v.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean);
+  s.quiet_hours_except = { proxies: list(val("quiet_hours_except.proxies")), clients: list(val("quiet_hours_except.clients")) };
   s.wake_schedule = splitLines($('[data-f="wake_schedule"]', node).value);
   s.depends_on = val("depends_on").split(/[\s,]+/).map((x) => x.toLowerCase()).filter(Boolean);
   if (val("awake_warning_hours")) s.awake_warning_hours = Number(val("awake_warning_hours"));
@@ -1415,7 +1430,9 @@ function collectConfig() {
   return {
     servers,
     forward_auth: { ignore_wake_paths: lines("#ignorePaths"), ignore_wake_user_agents: lines("#ignoreUAs"), waiting_page: $("#waitingPage").checked,
-      wake_limit_per_day: Number($("#wakeLimit").value || 0) },
+      wake_limit_per_day: Number($("#wakeLimit").value || 0),
+      quiet_hours_except: { proxies: $("#qeProxies").value.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean),
+        clients: $("#qeClients").value.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean) } },
     proxies,
     notifications: collectNotifications(),
     ...collectGlobal(),

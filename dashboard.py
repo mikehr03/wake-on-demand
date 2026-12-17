@@ -60,6 +60,20 @@ def _as_list(value: Any) -> list[str]:
     return [x.strip() for x in re.split(r"[;\n]", str(value)) if x.strip()]
 
 
+def _quiet_except_for_editing(value: Any) -> dict:
+    if isinstance(value, (str, list, tuple)):
+        value = {"proxies": value}
+    value = value if isinstance(value, dict) else {}
+    return {k: _as_list(value.get(k)) if not isinstance(value.get(k), str)
+            else [x.strip() for x in re.split(r"[,\n]", value[k]) if x.strip()] for k in ("proxies", "clients")}
+
+
+def _quiet_except_for_file(value: Any) -> dict | None:
+    v = _quiet_except_for_editing(value)
+    out = {k: v[k] for k in ("proxies", "clients") if v[k]}
+    return out or None
+
+
 def config_for_editing(raw: dict) -> dict:
     """Canonical layout with every hostname moved next to its service."""
     data = copy.deepcopy(core.to_canonical(raw))
@@ -68,6 +82,7 @@ def config_for_editing(raw: dict) -> dict:
     by_service: dict[str, dict] = {}
     for server in servers.values():
         server["quiet_hours"] = _as_list(server.get("quiet_hours"))
+        server["quiet_hours_except"] = _quiet_except_for_editing(server.get("quiet_hours_except"))
         server["wake_schedule"] = _as_list(server.get("wake_schedule"))
         deps = server.get("depends_on") or []
         server["depends_on"] = _as_list(deps) if not isinstance(deps, str) else [d for d in re.split(r"[,\s]+", deps) if d]
@@ -112,6 +127,7 @@ def config_for_editing(raw: dict) -> dict:
     fwd.setdefault("ignore_wake_user_agents", [])
     fwd.setdefault("waiting_page", True)
     fwd.setdefault("wake_limit_per_day", 0)
+    fwd["quiet_hours_except"] = _quiet_except_for_editing(fwd.get("quiet_hours_except"))
     data["proxies"] = dict(data.get("proxies") or {})
     n = dict(data.get("notifications") or {})
     for ev in notify.EVENTS:
@@ -191,6 +207,9 @@ def _clean_server(s: dict) -> dict:
         if k in server and str(server[k]) == str(default):
             server.pop(k)
     quiet = _as_list(server.pop("quiet_hours", None))
+    qe = _quiet_except_for_file(server.pop("quiet_hours_except", None))
+    if qe:
+        server["quiet_hours_except"] = qe
     if quiet:
         server["quiet_hours"] = quiet[0] if len(quiet) == 1 else quiet
     schedule = _as_list(server.pop("wake_schedule", None))
@@ -276,6 +295,9 @@ def _clean_for_file(data: dict) -> dict:
     }
     if fwd.get("waiting_page", True) is False:
         out["forward_auth"]["waiting_page"] = False
+    qe = _quiet_except_for_file(fwd.get("quiet_hours_except"))
+    if qe:
+        out["forward_auth"]["quiet_hours_except"] = qe
     if int(float(fwd.get("wake_limit_per_day") or 0)) > 0:
         out["forward_auth"]["wake_limit_per_day"] = int(float(fwd["wake_limit_per_day"]))
     proxies = {str(k).strip(): str(v).strip() for k, v in (data.get("proxies") or {}).items() if str(k).strip()}
@@ -625,6 +647,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 "cooldown_left": round(w.cooldown_left),
                 "timeout": server.timeout,
                 "quiet_hours": core.format_quiet_hours(server.quiet_hours),
+                "quiet_hours_except": list((server.quiet_hours_except or cfg.quiet_hours_except).text)
+                if (server.quiet_hours_except or cfg.quiet_hours_except) else [],
                 "in_quiet_hours": state.quiet_now(server),
                 "last_wake": events.last_wake(skey),
                 "services": services,
