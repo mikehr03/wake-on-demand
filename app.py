@@ -88,6 +88,22 @@ class PresenceConfig:
 
 
 @dataclass(frozen=True)
+class PowerCycleConfig:
+    """Last resort when a wake times out: switch the smart plug off and on again."""
+    entity_id: str                        # switch.* in Home Assistant
+    off_seconds: float = 15.0
+    max_per_day: int = 1
+
+
+@dataclass(frozen=True)
+class UPSConfig:
+    entity_id: str                        # e.g. binary_sensor.ups_on_battery or sensor.ups_status
+    state: str = "on"                     # value that means "on battery" (NUT: OB, "OB DISCHRG" …)
+    delay_minutes: float = 2.0
+    servers: tuple[str, ...] = ()         # put these to sleep; empty = all with a sleep method
+
+
+@dataclass(frozen=True)
 class ReportConfig:
     weekly: bool = False
     monthly: bool = False
@@ -125,6 +141,7 @@ class Server:
     calendar: CalendarConfig | None = None
     backup_windows: tuple[timeplan.Window, ...] = ()
     wake_relay: power.RelayConfig | None = None
+    power_cycle: PowerCycleConfig | None = None      # PR5
 
     def in_quiet_hours(self, now: time.struct_time | None = None) -> bool:
         return timeplan.in_any(self.quiet_hours, now)
@@ -167,6 +184,9 @@ class Config:
     presence: PresenceConfig | None = None
     reports: ReportConfig = field(default_factory=ReportConfig)
     boot_warning_factor: float = 0.0      # >0: warn when a boot takes this many times the median
+    price_sensor: str = ""                # HA sensor with the current price per kWh (Tibber, aWATTar …)
+    wake_limit_per_day: int = 0           # >0: a client (IP + User-Agent) may wake at most this often in 24 h
+    ups: UPSConfig | None = None
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
@@ -331,9 +351,17 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         energy = raw.get("energy") or {}
         price = float(energy.get("price_per_kwh") or 0)
         currency = str(energy.get("currency") or "€")
+        price_sensor = str(energy.get("price_sensor") or "").strip()
+        wake_limit = int((raw.get("forward_auth") or {}).get("wake_limit_per_day") or 0)
         boot_factor = float((raw.get("boot_warning") or {}).get("factor") or 0)
     except (TypeError, ValueError, AttributeError):
-        raise ConfigError("energy.price_per_kwh and boot_warning.factor must be numbers") from None
+        raise ConfigError("energy.price_per_kwh, boot_warning.factor and forward_auth.wake_limit_per_day "
+                          "must be numbers") from None
+    if wake_limit < 0:
+        raise ConfigError("forward_auth.wake_limit_per_day must be 0 (off) or more")
+    ups = _parse_ups(raw.get("ups"), servers)
+    if (ups or price_sensor) and not ha.enabled:
+        raise ConfigError("ups and energy.price_sensor use Home Assistant – set homeassistant.url and token")
     if boot_factor and boot_factor < 1.2:
         raise ConfigError("boot_warning.factor must be at least 1.2 (e.g. 2 = twice the usual boot time)")
     presence = _parse_presence(raw.get("presence"), servers)
@@ -342,7 +370,7 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         raise ConfigError("presence uses Home Assistant – set homeassistant.url and token")
     for server in servers.values():
         needs_ha = (server.uses_ha_wake or (server.sleep and server.sleep.method == "homeassistant")
-                    or server.power_sensor or server.calendar
+                    or server.power_sensor or server.calendar or server.power_cycle
                     or any(c.type == "homeassistant" for c in server.busy_checks))
         if needs_ha and not ha.enabled:
             raise ConfigError(f"servers.{server.key} uses Home Assistant – set homeassistant.url and token "
@@ -376,7 +404,26 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         presence=presence,
         reports=reports,
         boot_warning_factor=boot_factor,
+        price_sensor=price_sensor,
+        wake_limit_per_day=wake_limit,
+        ups=ups,
     )
+
+
+def _parse_ups(raw: Any, servers: dict) -> UPSConfig | None:
+    if not raw:
+        return None
+    if not isinstance(raw, dict) or not str(raw.get("entity_id") or "").strip():
+        raise ConfigError("ups needs entity_id (the Home Assistant entity that says the UPS is on battery)")
+    keys = raw.get("servers") or []
+    if isinstance(keys, str):
+        keys = [k for k in re.split(r"[,\s]+", keys) if k]
+    keys = tuple(str(k).strip().lower() for k in keys)
+    for k in keys:
+        if k not in servers:
+            raise ConfigError(f"ups.servers: unknown server '{k}'")
+    delay = _float_opt(raw, "delay_minutes", "ups") if raw.get("delay_minutes") is not None else 2.0
+    return UPSConfig(str(raw["entity_id"]).strip(), str(raw.get("state", "on")).strip(), delay, keys)
 
 
 def _parse_presence(raw: Any, servers: dict) -> PresenceConfig | None:
@@ -454,6 +501,21 @@ def _parse_server_options(s: dict, where: str) -> dict:
         relay = power.parse_relay(s.get("wake_relay"), f"{where}.wake_relay")
     except (power.PowerError, timeplan.RuleError) as err:
         raise ConfigError(str(err)) from None
+    pc = s.get("power_cycle")
+    power_cycle = None
+    if isinstance(pc, str):
+        pc = {"entity_id": pc}
+    if pc:
+        if not isinstance(pc, dict) or not str(pc.get("entity_id") or "").startswith(("switch.", "input_boolean.")):
+            raise ConfigError(f"{where}.power_cycle.entity_id must be a switch, e.g. switch.big_plug")
+        try:
+            off = float(pc.get("off_seconds") or 15)
+            per_day = int(pc.get("max_per_day") if pc.get("max_per_day") is not None else 1)
+        except (TypeError, ValueError):
+            raise ConfigError(f"{where}.power_cycle: off_seconds and max_per_day must be numbers") from None
+        if not 3 <= off <= 300 or per_day < 1:
+            raise ConfigError(f"{where}.power_cycle: off_seconds 3–300, max_per_day at least 1")
+        power_cycle = PowerCycleConfig(str(pc["entity_id"]).strip(), off, per_day)
     cal = s.get("calendar")
     calendar = None
     if isinstance(cal, str):
@@ -466,7 +528,7 @@ def _parse_server_options(s: dict, where: str) -> dict:
     return dict(
         busy_checks=checks, power_sensor=str(s.get("power_sensor") or "").strip(),
         awake_above_watts=_float_opt(s, "awake_above_watts", where), calendar=calendar,
-        backup_windows=backups, wake_relay=relay,
+        backup_windows=backups, wake_relay=relay, power_cycle=power_cycle,
         wake_method=method, ha_wake=ha_wake, sleep=sleep, auto_sleep_minutes=idle,
         wake_schedule=schedule, awake_warning_hours=_float_opt(s, "awake_warning_hours", where),
         depends_on=tuple(str(d).strip().lower() for d in deps if str(d).strip()),
@@ -717,6 +779,7 @@ class State:
         self.activity: dict[str, float] = {}      # server -> last real request (wall clock)
         self.sleeping_since: dict[str, float] = {}  # server -> when we sent it to sleep
         self.listeners: list[Callable[[str, str, dict], None]] = []   # (event, server, data)
+        self.on_battery = False                   # UPS reports "on battery" (set by the background loop)
         self.wakers: dict[str, Waker] = {}
         self.apply(cfg)
 
@@ -735,6 +798,7 @@ class State:
             self.wakers = wakers
             self.cfg = cfg
         self.events.set_retention(cfg.history)
+        self.events.fixed_price = cfg.price_per_kwh
 
     def snapshot(self) -> tuple[Config, dict[str, Waker]]:
         with self._lock:
@@ -796,6 +860,48 @@ class State:
                 self.notifier.notify("slow_boot", server=name, service=svc.name, seconds=round(elapsed),
                                      median=round(median))
                 self._emit("slow_boot", svc.server, seconds=round(elapsed), median=round(median))
+        if not ok and server and server.power_cycle:
+            self.maybe_power_cycle(server, svc)
+
+    # -- last resort: power cycle through a smart plug ------------------------ #
+    def maybe_power_cycle(self, server: Server, svc: Service) -> bool:
+        pc = server.power_cycle
+        if not pc or not self.cfg.homeassistant.enabled or self.on_battery:
+            return False
+        day = time.strftime("%Y-%m-%d")
+        kv = f"power_cycle:{server.key}"
+        last_day, _, count = self.events.kv_get(kv, "").partition("|")
+        done = int(count or 0) if last_day == day else 0
+        if done >= pc.max_per_day:
+            LOG.warning("%s did not wake – power cycle limit (%d/day) reached", server.name, pc.max_per_day)
+            return False
+        self.events.kv_set(kv, f"{day}|{done + 1}")
+        ha = self.cfg.homeassistant
+        domain = pc.entity_id.split(".", 1)[0]
+
+        def run() -> None:
+            LOG.warning("%s did not wake – switching %s off for %.0f s", server.name, pc.entity_id, pc.off_seconds)
+            self.events.record_warning(server.key, f"power cycle via {pc.entity_id}")
+            self.notifier.notify("power_cycle", server=server.name, entity=pc.entity_id)
+            self._emit("power_cycle", server.key, entity=pc.entity_id)
+            self.audit("wake-on-demand", "power_cycle", server.key, pc.entity_id)
+            try:
+                power.call_ha(ha, power.HACall(f"{domain}.turn_off", pc.entity_id))
+                time.sleep(pc.off_seconds)
+                power.call_ha(ha, power.HACall(f"{domain}.turn_on", pc.entity_id))
+            except Exception as err:  # noqa: BLE001
+                LOG.warning("Power cycle of %s failed: %s", server.name, err)
+                return
+            time.sleep(5)   # let the PSU settle before the magic packet
+            self.wakers[server.key]._last_wake = 0.0   # allow new packets right away
+            self.wake_service(svc, source="power_cycle", wait=False)
+
+        threading.Thread(target=run, daemon=True, name=f"power-cycle-{server.key}").start()
+        return True
+
+    # -- audit ----------------------------------------------------------------- #
+    def audit(self, user: str, action: str, server: str = "", detail: str = "") -> None:
+        self.events.record_audit(user, action, server, detail)
 
     def wake_service(self, svc: Service, *, source: str, client: str = "", wait: bool = True
                      ) -> tuple[bool, float, bool] | None:
@@ -1027,6 +1133,12 @@ def render_metrics(state: "State", events: EventStore, auto: Any = None) -> str:
         if auto.home is not None:
             out += ["# HELP wake_on_demand_someone_home Presence from Home Assistant.",
                     "# TYPE wake_on_demand_someone_home gauge", f"wake_on_demand_someone_home {int(auto.home)}"]
+        if cfg.ups:
+            out += ["# HELP wake_on_demand_on_battery The UPS runs on battery (1) or not (0).",
+                    "# TYPE wake_on_demand_on_battery gauge", f"wake_on_demand_on_battery {int(state.on_battery)}"]
+        if cfg.price_sensor and auto.price is not None:
+            out += ["# HELP wake_on_demand_price_per_kwh Current electricity price from Home Assistant.",
+                    "# TYPE wake_on_demand_price_per_kwh gauge", f"wake_on_demand_price_per_kwh {auto.price}"]
     return "\n".join(out) + "\n"
 
 
@@ -1137,6 +1249,12 @@ def create_app(
         browser = cfg.waiting_page and is_browser_navigation(request.headers)
         if not reason and state.quiet_now(server):
             reason = "quiet hours"
+        if not reason and state.on_battery:
+            reason = "on battery (UPS)"
+        if not reason and cfg.wake_limit_per_day:
+            n = events.client_wakes(client_ip(), user_agent, time.time() - 86400)
+            if n >= cfg.wake_limit_per_day:
+                reason = f"wake limit {cfg.wake_limit_per_day}/day"
         if reason:
             LOG.info("Wake suppressed for %s (%s, uri=%s)", svc.name, reason, uri or "-")
             events.record_suppressed(svc, host, uri, user_agent, reason)

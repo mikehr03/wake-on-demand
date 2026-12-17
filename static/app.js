@@ -395,6 +395,73 @@ const DE = {
   "presence": "Anwesenheit",
   "backup": "Backup",
   "Only admins can do this": "Nur Admins dürfen das",
+  // PR 5
+  "Live updates on": "Live-Updates an",
+  "Live updates off – refreshing every 5 s": "Live-Updates aus – Aktualisierung alle 5 s",
+  "UPS on battery": "USV im Akkubetrieb",
+  "Power cycled via smart plug": "Strom-Zyklus über die Steckdose",
+  "since {t}": "seit {t}",
+  "no wakes, servers go to sleep after the delay.": "keine Weckvorgänge, die Server schlafen nach der Wartezeit ein.",
+  "{app} reached the wake limit: {n} wakes in 24 h – further wakes are suppressed.": "{app} hat das Weck-Limit erreicht: {n} Weckvorgänge in 24 h – weitere werden unterdrückt.",
+  "A client": "Ein Client",
+  "Electricity price now: {p} {cur}/kWh": "Strompreis gerade: {p} {cur}/kWh",
+  "Power cycle": "Strom-Zyklus",
+  "by {user}": "von {user}",
+  "Switch changed": "Schalter geändert",
+  "Settings changed": "Einstellungen geändert",
+  "History deleted": "Verlauf gelöscht",
+  "Sleep method tested": "Schlafmethode getestet",
+  "Cost (dynamic price)": "Kosten (dynamischer Preis)",
+  "Boot time trend (monthly average)": "Bootzeit-Trend (Monatsmittel)",
+  "Rising boot times can mean a failing disk, updates or a slow BIOS.": "Steigende Bootzeiten können auf eine sterbende Platte, Updates oder ein langsames BIOS hindeuten.",
+  "Month": "Monat",
+  "timeouts": "Timeouts",
+  "Wake – timeout": "Wecken – Timeout",
+  "Wake": "Wecken",
+  "Checking…": "Prüfe…",
+  "Everything looks fine.": "Alles sieht gut aus.",
+  "Works, with warnings.": "Funktioniert, mit Warnungen.",
+  "Something needs fixing.": "Etwas muss behoben werden.",
+  "ok": "ok",
+  "warn": "Warnung",
+  "error": "Fehler",
+  "Version": "Version",
+  "Config file": "Config-Datei",
+  "Time zone": "Zeitzone",
+  "ssh client": "SSH-Client",
+  "Magic packet": "Magic Packet",
+  "SSH key": "SSH-Schlüssel",
+  "Connection": "Verbindung",
+  "Broker": "Broker",
+  "Day timeline": "Tages-Zeitleiste",
+  "Previous day": "Vorheriger Tag",
+  "Next day": "Nächster Tag",
+  "Bars: when each server was awake. Circles: wakes (red = timeout), squares: sleeps, triangles: warnings. Hover for who woke it.": "Balken: wann der Server wach war. Kreise: Weckvorgänge (rot = Timeout), Quadrate: Schlafen, Dreiecke: Warnungen. Mit der Maus sieht man, wer geweckt hat.",
+  "Audit log": "Audit-Log",
+  "Audit log (who did what)": "Audit-Log (wer hat was gemacht)",
+  "Self-check": "Selbsttest",
+  "Check again": "Erneut prüfen",
+  "Checks the setup without changing anything: files, time zone, network path for the magic packet, SSH keys, Home Assistant entities, MQTT and the services.": "Prüft das Setup, ohne etwas zu ändern: Dateien, Zeitzone, Netzwerkweg für das Magic Packet, SSH-Schlüssel, Home-Assistant-Entitäten, MQTT und die Dienste.",
+  "Max. wakes per client and day": "Max. Weckvorgänge pro Client und Tag",
+  "0 = no limit": "0 = kein Limit",
+  "A client is an IP address plus User-Agent. When one wakes the servers more often than this in 24 hours, further wakes from it are suppressed and the overview suggests an ignore rule.": "Ein Client ist IP-Adresse plus User-Agent. Weckt einer die Server in 24 Stunden öfter, werden weitere Weckvorgänge von ihm unterdrückt und die Übersicht schlägt eine Ignorier-Regel vor.",
+  "Price sensor (dynamic tariff)": "Preis-Sensor (dynamischer Tarif)",
+  "Price sensor: a Home Assistant sensor with the current price per kWh (Tibber, aWATTar, Octopus …). Costs are then counted with the price at that moment; the fixed price is only the fallback. Prices in ct/kWh are converted.": "Preis-Sensor: ein Home-Assistant-Sensor mit dem aktuellen Preis pro kWh (Tibber, aWATTar, Octopus …). Die Kosten werden dann mit dem Preis des jeweiligen Moments gerechnet; der feste Preis ist nur der Ersatz. Preise in ct/kWh werden umgerechnet.",
+  "UPS protection": "USV-Schutz",
+  "Optional, via Home Assistant (NUT, APC …). While the UPS runs on battery, no server is woken; after the delay the servers are put to sleep.": "Optional, über Home Assistant (NUT, APC …). Solange die USV auf Akku läuft, wird kein Server geweckt; nach der Wartezeit werden die Server schlafen gelegt.",
+  "UPS entity": "USV-Entität",
+  "State that means \"on battery\"": "Zustand für \"auf Akku\"",
+  "Sleep after (min)": "Schlafen nach (min)",
+  "Servers (keys, empty = all)": "Server (Keys, leer = alle)",
+  "For a NUT status sensor use the state": "Für einen NUT-Status-Sensor den Zustand",
+  "(also matches \"OB DISCHRG\").": "verwenden (passt auch auf \"OB DISCHRG\").",
+  "Test sleep method": "Schlafmethode testen",
+  "Checks login / reachability without putting the server to sleep": "Prüft Login bzw. Erreichbarkeit, ohne den Server schlafen zu legen",
+  "Emergency power cycle": "Notfall-Strom-Zyklus",
+  "Smart plug (Home Assistant)": "Steckdose (Home Assistant)",
+  "Off for (s)": "Aus für (s)",
+  "At most per day": "Höchstens pro Tag",
+  "Last resort when a wake times out: switch the plug off and on again, then send the magic packet once more. Needs \"Restore on AC power loss\" or \"Wake on power\" in the BIOS. Never while the UPS is on battery.": "Letzter Ausweg, wenn ein Wecken im Timeout endet: Steckdose aus- und wieder einschalten, dann noch einmal das Magic Packet senden. Braucht \"Restore on AC power loss\" bzw. \"Wake on power\" im BIOS. Nie, solange die USV auf Akku läuft.",
 };
 
 let lang = localStorage.getItem("wod-lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
@@ -504,6 +571,7 @@ const fmtClock = (ts) => new Date(ts * 1000).toLocaleTimeString(locale());
 // ---------------------------------------------------------------- auth ----
 function showLogin(hint) {
   stopTimers();
+  stopLive();
   $("#main").classList.add("hidden");
   $("#login").classList.remove("hidden");
   $("#loginHint").textContent = hint || t("Sign in to the dashboard.");
@@ -515,6 +583,48 @@ function showMain() {
   $("#login").classList.add("hidden");
   $("#main").classList.remove("hidden");
   switchTab(location.hash.slice(1) || "overview");
+  startLive();
+}
+
+// ---------------------------------------------------------- live updates ----
+// Server-Sent Events: the server pushes wakes, sleeps and power changes; the overview
+// then reloads at once. Without them (old proxy, too many tabs) it polls every 5 s.
+let live = null, liveOn = false, liveDebounce = null, liveRetry = null;
+function setLive(on) {
+  if (on === liveOn) return;
+  liveOn = on;
+  $("#liveDot").classList.toggle("offline", !on);
+  $("#liveDot").title = t(on ? "Live updates on" : "Live updates off – refreshing every 5 s");
+  if (currentTab === "overview" && overviewTimer) { clearInterval(overviewTimer); overviewTimer = setInterval(loadOverview, on ? 30000 : 5000); }
+}
+function startLive() {
+  if (!window.EventSource || live) return;
+  clearTimeout(liveRetry);
+  live = new EventSource("api/stream");
+  live.addEventListener("hello", () => setLive(true));
+  live.addEventListener("change", (e) => {
+    let ev = {};
+    try { ev = JSON.parse(e.data); } catch (_) { /* ignore */ }
+    clearTimeout(liveDebounce);
+    liveDebounce = setTimeout(() => {
+      if (currentTab === "overview") loadOverview();
+      if (currentTab === "history" && $$("#history tbody tr").length <= 100) loadHistory(true);
+      if (ev.event === "power_cycle" || (ev.event === "ups" && ev.on_battery)) toast(t(ev.event === "ups" ? "UPS on battery" : "Power cycled via smart plug"));
+    }, 300);
+  });
+  live.onerror = () => {
+    setLive(false);
+    if (live && live.readyState === EventSource.CLOSED) {   // refused (e.g. 503): try again later
+      live = null;
+      liveRetry = setTimeout(startLive, 60000);
+    }
+  };
+}
+function stopLive() {
+  if (live) live.close();
+  live = null;
+  clearTimeout(liveRetry);
+  setLive(false);
 }
 
 $("#loginForm").addEventListener("submit", async (e) => {
@@ -551,7 +661,7 @@ function switchTab(tab) {
   $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $$("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   stopTimers();
-  if (tab === "overview") { loadOverview(); overviewTimer = setInterval(loadOverview, 5000); }
+  if (tab === "overview") { loadOverview(); overviewTimer = setInterval(loadOverview, liveOn ? 30000 : 5000); }
   if (tab === "history") loadHistory(true);
   if (tab === "stats") loadStats();
   if (tab === "logs") { renderLogs(); pollLogs(); logTimer = setInterval(pollLogs, 2000); }
@@ -567,9 +677,17 @@ async function loadOverview() {
   if (!d.history_persistent) notices.push(t("Wake history is kept in memory only (data folder not writable) and is lost on restart. Mount the config folder writable – see README."));
   if (!d.config_writable) notices.push(t("The config file is read-only, so settings can't be saved from here. Mount it without <code>:ro</code>."));
   if (d.mqtt && d.mqtt.enabled && !d.mqtt.connected) notices.push(t("MQTT not connected"));
+  if (d.ups && d.ups.on_battery) notices.push(`<b>${t("UPS on battery")}</b> ${d.ups.since ? `(${t("since {t}", { t: fmtClockShort(d.ups.since) })})` : ""} – ${t("no wakes, servers go to sleep after the delay.")}`);
+  const wl = d.wake_limit || {};
+  (wl.clients || []).forEach((c) => notices.push(`${esc(t("{app} reached the wake limit: {n} wakes in 24 h – further wakes are suppressed.", {
+    app: (c.app || t("A client")) + (c.client ? ` (${c.client})` : ""), n: c.count }))}
+    ${isAdmin() && c.user_agent ? ignoreButtons("", c.user_agent) : ""}`));
+  const price = d.energy && d.energy.price_now != null
+    ? `<div class="notice">${esc(t("Electricity price now: {p} {cur}/kWh", { p: Number(d.energy.price_now).toLocaleString(locale(), { minimumFractionDigits: 3, maximumFractionDigits: 3 }), cur: d.energy.currency || "" }))}</div>` : "";
   $("#notices").innerHTML = notices.map((n) => `<div class="notice warn">${n}</div>`).join("") +
     (d.presence && d.presence.home != null ? `<div class="notice ${d.presence.home ? "ok" : ""}">${d.presence.home
-      ? `${t("Someone home")}: ${esc(d.presence.who.join(", "))}` : t("Nobody home")}</div>` : "");
+      ? `${t("Someone home")}: ${esc(d.presence.who.join(", "))}` : t("Nobody home")}</div>` : "") + price;
+  bindIgnoreButtons($("#notices"));
   overviewMeta = d;
 
   const st = d.stats;
@@ -647,6 +765,7 @@ function serverCard(s) {
     `${esc(h.type === "backup" ? t("backup window") : h.reason)}${h.until ? ` <span class="muted">(${t("until {t}", { t: fmtClockShort(h.until) })})</span>` : ""}`).join("<br>")]);
   if (s.busy_reason) meta.push([t("Busy"), esc(s.busy_reason)]);
   if (s.depends_on.length) meta.push([t("Depends on"), esc(s.depends_on.join(", "))]);
+  if (s.power_cycle) meta.push([t("Power cycle"), `<span class="mono">${esc(s.power_cycle)}</span>`]);
   if (s.needed_by.length) meta.push([t("Needed by"), esc(s.needed_by.join(", "))]);
   if (s.cooldown_left > 0) meta.push([t("Cooldown"), t("{n}s left (no new packets)", { n: s.cooldown_left })]);
   if (s.waiting > 0) meta.push([t("Waiting"), t("{n} request(s) held", { n: s.waiting })]);
@@ -773,6 +892,10 @@ function eventRow(e) {
   } else if (e.kind === "warning") {
     ev = `<span class="badge bad">${t("warning")}</span>`;
     details.push(esc(e.reason));
+  } else if (e.kind === "audit") {
+    ev = `<span class="badge quiet">${esc(t(AUDIT_LABELS[e.source] || e.source))}</span>`;
+    details.push(t("by {user}", { user: esc(e.client || "?") }));
+    if (e.reason) details.push(esc(t(e.reason)));
   } else {
     ev = `<span class="badge down">${t("config")}</span>`;
     details.push(esc(e.reason));
@@ -783,6 +906,9 @@ function eventRow(e) {
     <td>${e.kind === "wake" && e.source === "request" ? ignoreButtons(e.path, e.user_agent) : ""}</td></tr>`;
 }
 
+const AUDIT_LABELS = { wake: "Wake now", sleep: "Sleep now", keep_awake: "Keep awake", switch: "Switch changed",
+  config: "Settings changed", history_clear: "History deleted", test_sleep: "Sleep method tested", power_cycle: "Power cycle",
+  auto_sleep: "Auto-sleep", wake_schedule: "Scheduled wake", quiet_hours: "Quiet hours" };
 let serverNames = {};
 const serverName = (k) => serverNames[k] || k || "";
 
@@ -811,8 +937,12 @@ const fmtDay = (iso, long) => new Date(iso + "T12:00:00").toLocaleDateString(loc
 const fmtBytes = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
 
 async function loadStats() {
-  let d;
+  let d, tr = null;
+  loadTimeline();
+  const trendsReq = api("trends?months=12").catch(() => null);
   try { d = await api("charts?days=" + statsDays); } catch (err) { $("#charts").innerHTML = `<div class="notice warn">${esc(err.message)}</div>`; return; }
+  tr = await trendsReq;
+  d.names = { ...(tr ? tr.names : {}), ...d.names };
   const keys = Object.keys(d.servers).filter((k) => k);
   const color = (i) => Charts.seriesColor(i);
   const sum = (arr) => arr.reduce((a, b) => a + b, 0);
@@ -872,19 +1002,37 @@ async function loadStats() {
     bodies.push(asTable
       ? Charts.table([t("Day"), ...es.map((x) => x.name)], d.days.map((x, i) => [fmtDay(x, true), ...es.map((e) => e.values[i].toFixed(2))]))
       : [Charts.legend(es), Charts.bars(d.days, es, { fmt: (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1)), fmtLabel: fmtDay, unit: " kWh" })]);
-    let kwh = 0, saved = 0, anySaved = false;
+    let kwh = 0, saved = 0, anySaved = false, cost = 0, savedCost = 0;
     const avgW = [];
-    ekeys.forEach((k) => { const e = d.energy[k]; kwh += e.total_kwh; if (e.saved_kwh != null) { saved += e.saved_kwh; anySaved = true; } if (e.avg_awake_w) avgW.push(`${d.names[k] || k}: ${Math.round(e.avg_awake_w)} W`); });
+    ekeys.forEach((k) => {
+      const e = d.energy[k]; kwh += e.total_kwh; cost += e.total_cost || 0;
+      if (e.saved_kwh != null) { saved += e.saved_kwh; savedCost += e.saved_cost || 0; anySaved = true; }
+      if (e.avg_awake_w) avgW.push(`${d.names[k] || k}: ${Math.round(e.avg_awake_w)} W`);
+    });
+    const priced = d.price_per_kwh || d.price_sensor;
     const tiles = [[kwh.toFixed(1) + " kWh", t("Energy in this period")]];
-    if (d.price_per_kwh) tiles.push([(kwh * d.price_per_kwh).toFixed(2) + " " + cur, t("Cost")]);
-    if (anySaved) tiles.push([d.price_per_kwh ? `${(saved * d.price_per_kwh).toFixed(2)} ${cur}` : saved.toFixed(1) + " kWh", t("Saved by sleeping")]);
+    if (priced) tiles.push([cost.toFixed(2) + " " + cur, t(d.price_sensor ? "Cost (dynamic price)" : "Cost")]);
+    if (anySaved) tiles.push([priced ? `${savedCost.toFixed(2)} ${cur}` : saved.toFixed(1) + " kWh", t("Saved by sleeping")]);
     if (avgW.length) tiles.push([avgW.join(" · "), t("Ø power when awake")]);
     $("#energyTiles").innerHTML = tiles.map(([v, l]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
   } else {
     $("#energyTiles").innerHTML = "";
   }
 
-  // 7. who wakes the servers
+  // 7. boot time trend per month (daily summaries, so it reaches back past the raw events)
+  if (tr) {
+    const tkeys = Object.keys(tr.servers);
+    const fmtMonth = (m, long) => new Date(m + "-15T12:00:00").toLocaleDateString(locale(), long ? { month: "long", year: "numeric" } : { month: "short" });
+    const ts = tkeys.map((k, i) => ({ name: d.names[k] || k, color: color(keys.indexOf(k) >= 0 ? keys.indexOf(k) : i), values: tr.servers[k].boot_avg }));
+    const has = ts.some((s) => s.values.some((v) => v != null));
+    card(t("Boot time trend (monthly average)"), null, has ? t("Rising boot times can mean a failing disk, updates or a slow BIOS.") : "");
+    bodies.push(!has ? `<p class="muted">${t("No data in this period yet.")}</p>` : asTable
+      ? Charts.table([t("Month"), ...ts.map((s) => s.name + " (s)"), ...tkeys.map((k) => (d.names[k] || k) + " " + t("timeouts") + " %")],
+        tr.months.map((m, i) => [fmtMonth(m, true), ...ts.map((s) => s.values[i] ?? "–"), ...tkeys.map((k) => tr.servers[k].timeout_rate[i] ?? "–")]))
+      : [Charts.legend(ts), Charts.lines(tr.months, ts, { unit: " s", fmtLabel: fmtMonth })]);
+  }
+
+  // 8. who wakes the servers
   card(t("Who wakes the servers"));
   bodies.push((d.clients || []).length
     ? Charts.table([t("App"), t("Client"), t("Wakes"), t("Last")], d.clients.map((c) => [c.app || "–", c.client || "–", c.count, ago(c.last)]))
@@ -900,6 +1048,49 @@ async function loadStats() {
   });
   if (isAdmin()) loadStorage();
 }
+
+// ------------------------------------------------------------ timeline ----
+const isoDay = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+async function loadTimeline() {
+  const input = $("#tlDay");
+  if (!input.value) input.value = isoDay(new Date());
+  input.max = isoDay(new Date());
+  let d;
+  try { d = await api("timeline?day=" + input.value); } catch (err) { $("#timeline").innerHTML = `<p class="error">${esc(err.message)}</p>`; return; }
+  const keys = [...new Set([...Object.keys(d.names), ...Object.keys(d.intervals), ...d.events.map((e) => e.server).filter(Boolean)])];
+  if (!keys.length) { $("#timeline").innerHTML = `<p class="muted">${t("No data in this period yet.")}</p>`; return; }
+  const rows = keys.map((k, i) => ({
+    name: d.names[k] || k, color: Charts.seriesColor(i), intervals: d.intervals[k] || [],
+    marks: d.events.filter((e) => e.server === k).map((e) => {
+      let what;
+      if (e.kind === "wake") {
+        what = e.status === "timeout" ? t("Wake – timeout") : t("Wake");
+        if (e.seconds != null && e.status === "ok") what += ` · ${t("up after {n}s", { n: e.seconds })}`;
+      } else if (e.kind === "sleep") what = e.status === "ok" ? t("went to sleep") : t("sleep failed");
+      else what = t("warning");
+      const by = e.kind === "warning" ? e.reason : [e.service, e.app, e.client, e.source && e.source !== "request" ? t(e.source) : ""].filter(Boolean).join(" · ");
+      return { ts: e.ts, kind: e.kind + (e.status === "timeout" ? " timeout" : ""),
+        html: `<div class="tip-h">${esc(fmtClockShort(e.ts))}</div><b>${esc(what)}</b>${by ? "<br>" + esc(by) : ""}` };
+    }),
+  }));
+  Charts.hideTip();
+  const holder = $("#timeline");
+  holder.innerHTML = "";
+  holder.appendChild(Charts.timeline(rows, d.start, d.end, { fmtClock: fmtClockShort }));
+  const awake = rows.map((r) => `${r.name}: ${(r.intervals.reduce((a, [x, y]) => a + (y - x), 0) / 3600).toFixed(1)} h`).join(" · ");
+  holder.insertAdjacentHTML("beforeend", `<p class="muted small">${esc(t("Awake"))}: ${esc(awake)} · ${esc(t("{n} wakes", { n: d.events.filter((e) => e.kind === "wake").length }))}</p>`);
+}
+function shiftDay(n) {
+  const input = $("#tlDay");
+  const day = new Date((input.value || isoDay(new Date())) + "T12:00:00");
+  day.setDate(day.getDate() + n);
+  if (day > new Date()) return;
+  input.value = isoDay(day);
+  loadTimeline();
+}
+$("#tlPrev").addEventListener("click", () => shiftDay(-1));
+$("#tlNext").addEventListener("click", () => shiftDay(1));
+$("#tlDay").addEventListener("change", loadTimeline);
 
 $("#reportPreview").addEventListener("click", async () => {
   const out = $("#reportText");
@@ -983,6 +1174,7 @@ function renderConfig(cfg) {
   $("#ignorePaths").value = (cfg.forward_auth.ignore_wake_paths || []).join("\n");
   $("#ignoreUAs").value = (cfg.forward_auth.ignore_wake_user_agents || []).join("\n");
   $("#waitingPage").checked = cfg.forward_auth.waiting_page !== false;
+  $("#wakeLimit").value = cfg.forward_auth.wake_limit_per_day || "";
   $("#proxies").value = Object.entries(cfg.proxies || {}).map(([ip, name]) => `${ip} = ${name}`).join("\n");
   const n = cfg.notifications || {};
   $$("[data-n]").forEach((c) => { c.checked = !!n[c.dataset.n]; });
@@ -1002,6 +1194,10 @@ function renderConfig(cfg) {
   $("#histDays").value = h.retention_days ?? 90; $("#histSize").value = h.max_size_mb ?? 0;
   const en = cfg.energy || {};
   $("#energyPrice").value = en.price_per_kwh || ""; $("#energyCurrency").value = en.currency || "€";
+  $("#priceSensor").value = en.price_sensor || "";
+  const ups = cfg.ups || {};
+  $("#upsEntity").value = ups.entity_id || ""; $("#upsState").value = ups.entity_id ? (ups.state || "on") : "";
+  $("#upsDelay").value = ups.entity_id ? (ups.delay_minutes ?? 2) : ""; $("#upsServers").value = (ups.servers || []).join(", ");
   $("#bootFactor").value = (cfg.boot_warning || {}).factor || "";
   const r = cfg.reports || {};
   $("#repWeekly").checked = !!r.weekly; $("#repMonthly").checked = !!r.monthly;
@@ -1020,7 +1216,10 @@ function collectGlobal() {
     homeassistant: { url: $("#haUrl").value.trim(), token: $("#haToken").value.trim() },
     mqtt,
     history: { retention_days: num("#histDays") ?? 90, max_size_mb: num("#histSize") ?? 0 },
-    energy: { price_per_kwh: num("#energyPrice") ?? 0, currency: $("#energyCurrency").value.trim() || "€" },
+    energy: { price_per_kwh: num("#energyPrice") ?? 0, currency: $("#energyCurrency").value.trim() || "€",
+      price_sensor: $("#priceSensor").value.trim() },
+    ups: { entity_id: $("#upsEntity").value.trim(), state: $("#upsState").value.trim() || "on", delay_minutes: num("#upsDelay") ?? 2,
+      servers: $("#upsServers").value.split(/[\s,]+/).map((x) => x.toLowerCase()).filter(Boolean) },
     boot_warning: { factor: num("#bootFactor") ?? 0 },
     reports: { weekly: $("#repWeekly").checked, monthly: $("#repMonthly").checked, weekday: $("#repWeekday").value, time: $("#repTime").value.trim() || "08:00" },
     presence: { entities: splitLines($("#presEntities").value), away_idle_minutes: num("#presAway") ?? 0,
@@ -1069,14 +1268,19 @@ function serverForm(key, s) {
   set("calendar.entity_id", cal.entity_id); set("calendar.before_minutes", cal.entity_id ? cal.before_minutes : "");
   set("calendar.match", cal.match);
   set("backup_windows", (s.backup_windows || []).join("\n"));
+  const pc = s.power_cycle || {};
+  set("power_cycle.entity_id", pc.entity_id);
+  set("power_cycle.off_seconds", pc.entity_id && Number(pc.off_seconds) !== 15 ? pc.off_seconds : "");
+  set("power_cycle.max_per_day", pc.entity_id && Number(pc.max_per_day) !== 1 ? pc.max_per_day : "");
   const busyBody = $(".busy-table tbody", node);
   (s.busy_checks || []).forEach((c) => busyBody.appendChild(busyRow(c)));
   $(".add-busy", node).addEventListener("click", () => busyBody.appendChild(busyRow({ type: "jellyfin" })));
-  if (s.power_sensor || cal.entity_id || (s.backup_windows || []).length || (s.busy_checks || []).length || (s.wake_relay || {}).url)
+  if (s.power_sensor || cal.entity_id || (s.backup_windows || []).length || (s.busy_checks || []).length || (s.wake_relay || {}).url || pc.entity_id)
     $("details.pr4", node).open = true;
   const syncPower = () => {
     const m = $('[data-f="sleep.method"]', node).value;
     $$(".sleep-opts", node).forEach((g) => g.classList.toggle("hidden", g.dataset.for !== m));
+    $(".sleep-test", node).classList.toggle("hidden", !m);
     const ha = $('[data-f="wake_method"]', node).value !== "wol";
     $$(".ha-wake", node).forEach((g) => g.classList.toggle("hidden", !ha));
   };
@@ -1091,6 +1295,7 @@ function serverForm(key, s) {
   Object.entries(s.services || {}).forEach(([k, v]) => tbody.appendChild(serviceRow(k, v)));
   $(".add-service", node).addEventListener("click", () => tbody.appendChild(serviceRow("", { hosts: [] })));
   $(".test-server", node).addEventListener("click", (e) => testServer(node, e.target));
+  $(".test-sleep", node).addEventListener("click", (e) => testSleep(node, e.target));
   $(".remove-server", node).addEventListener("click", () => {
     if ($$(".server-form").length <= 1) { toast(t("At least one server is required")); return; }
     if (confirm(t("Remove this server and its services?"))) node.remove();
@@ -1163,6 +1368,11 @@ function serverOptions(node, s) {
     if (val("calendar.before_minutes") !== "") s.calendar.before_minutes = Number(val("calendar.before_minutes"));
   }
   s.backup_windows = splitLines($('[data-f="backup_windows"]', node).value);
+  if (val("power_cycle.entity_id")) {
+    s.power_cycle = { entity_id: val("power_cycle.entity_id") };
+    if (val("power_cycle.off_seconds")) s.power_cycle.off_seconds = Number(val("power_cycle.off_seconds"));
+    if (val("power_cycle.max_per_day")) s.power_cycle.max_per_day = Number(val("power_cycle.max_per_day"));
+  }
   s.busy_checks = collectBusy(node);
   const method = val("sleep.method");
   if (method) {
@@ -1204,7 +1414,8 @@ function collectConfig() {
   });
   return {
     servers,
-    forward_auth: { ignore_wake_paths: lines("#ignorePaths"), ignore_wake_user_agents: lines("#ignoreUAs"), waiting_page: $("#waitingPage").checked },
+    forward_auth: { ignore_wake_paths: lines("#ignorePaths"), ignore_wake_user_agents: lines("#ignoreUAs"), waiting_page: $("#waitingPage").checked,
+      wake_limit_per_day: Number($("#wakeLimit").value || 0) },
     proxies,
     notifications: collectNotifications(),
     ...collectGlobal(),
@@ -1250,6 +1461,18 @@ $("#testNotify").addEventListener("click", async (e) => {
   e.target.disabled = false;
 });
 
+async function testSleep(node, btn) {
+  const out = $(".sleep-result", node);
+  const val = (f) => $(`[data-f="${f}"]`, node).value.trim();
+  const full = serverOptions(node, {});
+  btn.disabled = true; out.textContent = t("Testing…");
+  try {
+    const d = await api("test/sleep", { method: "POST", body: { key: val("key"), server: { name: val("name"), mac: val("mac"), ip: val("ip"), sleep: full.sleep } } });
+    out.innerHTML = `<span class="ok-text">✓ ${esc(d.message)}</span>`;
+  } catch (err) { out.innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+  btn.disabled = false;
+}
+
 async function testConnection(btn, out, path) {
   btn.disabled = true; out.textContent = t("Testing…");
   try {
@@ -1264,13 +1487,31 @@ $("#testMqtt").addEventListener("click", (e) => testConnection(e.target, $("#mqt
 // YAML view
 let settingsMode = "form";
 function setSettingsMode(mode) {
+  if (!["form", "yaml", "diagnose"].includes(mode)) mode = "form";
   settingsMode = mode;
-  $$(".segmented button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  $$("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
   $("#settingsForm").classList.toggle("hidden", mode !== "form");
   $("#yamlView").classList.toggle("hidden", mode !== "yaml");
-  mode === "yaml" ? loadYaml() : loadSettings();
+  $("#diagView").classList.toggle("hidden", mode !== "diagnose");
+  if (mode === "yaml") loadYaml(); else if (mode === "diagnose") runDiagnose(); else loadSettings();
 }
-$$(".segmented button").forEach((b) => b.addEventListener("click", () => setSettingsMode(b.dataset.mode)));
+$$("[data-mode]").forEach((b) => b.addEventListener("click", () => setSettingsMode(b.dataset.mode)));
+
+async function runDiagnose() {
+  const out = $("#diagResult");
+  out.innerHTML = `<p class="muted">${t("Checking…")}</p>`;
+  let d;
+  try { d = await api("diagnose"); } catch (err) { out.innerHTML = `<p class="error">${esc(err.message)}</p>`; return; }
+  const sym = { ok: "✓", warn: "!", error: "✕" };
+  let area = null, html = "";
+  d.checks.forEach((c) => {
+    if (c.area !== area) { area = c.area; html += `<div class="area">${esc(area === "app" ? "wake-on-demand" : area)}</div>`; }
+    html += `<span class="st ${c.status}" title="${esc(t(c.status))}">${sym[c.status] || "?"}</span><span>${esc(t(c.name))}</span><span class="d">${esc(c.detail)}</span>`;
+  });
+  const summary = { ok: t("Everything looks fine."), warn: t("Works, with warnings."), error: t("Something needs fixing.") }[d.status];
+  out.innerHTML = `<div class="notice ${d.status === "ok" ? "ok" : "warn"}">${esc(summary)}</div><div class="diag">${html}</div>`;
+}
+$("#runDiag").addEventListener("click", runDiagnose);
 
 async function loadVersions() {
   let d;

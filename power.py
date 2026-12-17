@@ -22,6 +22,7 @@ import logging
 import os
 import shlex
 import subprocess
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -201,6 +202,57 @@ def put_to_sleep(cfg: SleepConfig, host: str, ha: HAConfig) -> None:
         call_ha(ha, cfg.call)
     else:  # pragma: no cover - parse_sleep prevents this
         raise PowerError(f"unknown sleep method {cfg.method}")
+
+
+def test_sleep(cfg: SleepConfig, host: str, ha: HAConfig) -> str:
+    """Check the sleep method without putting the server to sleep. Raises PowerError."""
+    if cfg.method == "ssh":
+        from dataclasses import replace
+        try:
+            res = subprocess.run(ssh_command(replace(cfg, command="true"), host),
+                                 capture_output=True, text=True, timeout=20)
+        except FileNotFoundError:
+            raise PowerError("ssh is not installed in this container") from None
+        except subprocess.TimeoutExpired:
+            raise PowerError(f"no answer from {host}:{cfg.port} within 20 s") from None
+        if res.returncode != 0:
+            raise PowerError((res.stderr or res.stdout or f"exit code {res.returncode}").strip()[:300])
+        return f"SSH login as {cfg.user}@{host}:{cfg.port} works – the sleep command was not run"
+    if cfg.method == "webhook":
+        # Only a TCP connection: a GET could already trigger the hook.
+        import socket
+        u = urllib.parse.urlsplit(cfg.url)
+        port = u.port or (443 if u.scheme == "https" else 80)
+        try:
+            with socket.create_connection((u.hostname or "", port), timeout=5):
+                pass
+        except OSError as err:
+            raise PowerError(f"{u.hostname}:{port} not reachable: {err}") from None
+        return f"{u.hostname}:{port} is reachable – the webhook was not called"
+    if cfg.method == "homeassistant" and cfg.call:
+        if not ha.enabled:
+            raise PowerError("Home Assistant is not configured (homeassistant.url and token)")
+        try:
+            if cfg.call.entity_id:
+                st = ha_state(ha, cfg.call.entity_id)
+                if not st:
+                    raise PowerError(f"{cfg.call.entity_id} not found in Home Assistant")
+                return f"{cfg.call.entity_id} exists ({st.get('state')}) – {cfg.call.service} was not called"
+            domain, _, service = cfg.call.service.partition(".")
+            services = ha_get(ha, "/api/services") or []
+            known = {s.get("domain"): s.get("services") or {} for s in services if isinstance(s, dict)}
+            if service not in known.get(domain, {}):
+                raise PowerError(f"service {cfg.call.service} not found in Home Assistant")
+            return f"service {cfg.call.service} exists – it was not called"
+        except PowerError:
+            raise
+        except urllib.error.HTTPError as err:
+            if err.code == 404:
+                raise PowerError(f"{cfg.call.entity_id or cfg.call.service} not found in Home Assistant") from None
+            raise PowerError(f"Home Assistant answered HTTP {err.code}") from None
+        except (OSError, ValueError) as err:
+            raise PowerError(f"Home Assistant not reachable: {getattr(err, 'reason', err)}") from None
+    raise PowerError(f"unknown sleep method {cfg.method}")
 
 
 def describe_sleep(cfg: SleepConfig | None) -> str:

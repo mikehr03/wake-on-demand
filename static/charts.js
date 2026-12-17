@@ -145,6 +145,79 @@ const Charts = (() => {
     return svg;
   }
 
+  // Lines over labels (e.g. monthly boot time); gaps where a value is null.
+  function lines(labels, series, { fmt = (v) => v.toFixed(1), fmtLabel = (x) => x, unit = "" } = {}) {
+    const all = series.flatMap((s) => s.values.filter((v) => v != null));
+    const maxY = niceMax(Math.max(0, ...all));
+    const svg = frame(maxY, fmt);
+    const iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b;
+    const step = iw / labels.length;
+    const X = (i) => PAD.l + step * i + step / 2, Y = (v) => PAD.t + ih - (v / maxY) * ih;
+    series.forEach((s) => {
+      let d = "", pen = false;
+      s.values.forEach((v, i) => {
+        if (v == null) { pen = false; return; }
+        d += `${pen ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; pen = true;
+      });
+      if (d) el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", class: "line" }, svg);
+      s.values.forEach((v, i) => { if (v != null) el("circle", { cx: X(i), cy: Y(v), r: 3.5, fill: s.color, class: "dot" }, svg); });
+    });
+    labels.forEach((lab, i) => {
+      const parts = series.filter((s) => s.values[i] != null)
+        .map((s) => `<span class="sw" style="background:${s.color}"></span>${esc(s.name)}: <b>${fmt(s.values[i])}${unit}</b>`);
+      const hit = el("rect", { x: PAD.l + step * i, y: PAD.t, width: step, height: ih, class: "hit" }, svg);
+      const html = `<div class="tip-h">${esc(fmtLabel(lab, true))}</div>` + (parts.length ? parts.join("<br>") : "–");
+      hit.addEventListener("mousemove", (e) => showTip(e, html));
+      hit.addEventListener("mouseleave", hideTip);
+    });
+    xLabels(svg, labels, step, fmtLabel);
+    return svg;
+  }
+
+  // One day: a lane per server with awake bars, plus marks for wakes, sleeps and warnings.
+  // rows: [{name, color, intervals: [[a, b]], marks: [{ts, kind, html}]}]
+  function timeline(rows, start, end, { fmtClock = (t) => String(t) } = {}) {
+    const lane = 34, left = 110, right = 12, top = 6;
+    const w = W, h = top + rows.length * lane + 24;
+    const svg = el("svg", { viewBox: `0 0 ${w} ${h}`, class: "chart timeline", role: "img" });
+    const iw = w - left - right, span = Math.max(1, end - start);
+    const X = (t) => left + ((Math.min(end, Math.max(start, t)) - start) / span) * iw;
+    for (let hr = 0; hr <= 24; hr += 3) {
+      const x = left + (hr / 24) * iw;
+      el("line", { x1: x, x2: x, y1: top, y2: top + rows.length * lane, class: hr % 24 ? "grid" : "axis" }, svg);
+      const t = el("text", { x, y: h - 8, "text-anchor": "middle", class: "tick" }, svg);
+      t.textContent = String(hr).padStart(2, "0") + ":00";
+    }
+    rows.forEach((r, i) => {
+      const y = top + i * lane;
+      const name = el("text", { x: left - 8, y: y + lane / 2 + 4, "text-anchor": "end", class: "tick lane-name" }, svg);
+      name.textContent = r.name.length > 16 ? r.name.slice(0, 15) + "…" : r.name;
+      el("rect", { x: left, y: y + 8, width: iw, height: lane - 16, rx: 4, class: "lane" }, svg);
+      r.intervals.forEach(([a, b]) => {
+        const x1 = X(a), x2 = Math.max(X(b), x1 + 2);
+        const bar = el("rect", { x: x1, y: y + 8, width: x2 - x1, height: lane - 16, rx: 4, fill: r.color, class: "bar" }, svg);
+        const mins = Math.round((b - a) / 60);
+        const html = `<div class="tip-h">${esc(r.name)}</div>${esc(fmtClock(a))} – ${esc(fmtClock(b))} · <b>${mins >= 60 ? (mins / 60).toFixed(1) + " h" : mins + " min"}</b>`;
+        bar.addEventListener("mousemove", (e) => showTip(e, html));
+        bar.addEventListener("mouseleave", hideTip);
+      });
+      r.marks.forEach((m) => {
+        const x = X(m.ts), cy = y + lane / 2;
+        const cls = "mark " + m.kind;
+        const shape = m.kind === "sleep"
+          ? el("rect", { x: x - 4, y: cy - 4, width: 8, height: 8, rx: 1.5, class: cls }, svg)
+          : m.kind === "warning"
+            ? el("path", { d: `M${x},${cy - 6}L${x + 6},${cy + 5}H${x - 6}Z`, class: cls }, svg)
+            : el("circle", { cx: x, cy, r: 5, class: cls }, svg);
+        const hit = el("circle", { cx: x, cy, r: 10, class: "hit" }, svg);
+        void shape;
+        hit.addEventListener("mousemove", (e) => showTip(e, m.html));
+        hit.addEventListener("mouseleave", hideTip);
+      });
+    });
+    return svg;
+  }
+
   function legend(series) {
     if (series.length < 2) return "";
     return `<div class="legend">${series.map((s) => `<span><span class="sw" style="background:${s.color}"></span>${esc(s.name)}</span>`).join("")}</div>`;
@@ -161,5 +234,5 @@ const Charts = (() => {
 
   const seriesColor = (i) => `var(--series-${(i % 8) + 1})`;
 
-  return { bars, dots, heatmap, legend, table, seriesColor, hideTip };
+  return { bars, dots, heatmap, legend, table, seriesColor, hideTip, lines, timeline };
 })();

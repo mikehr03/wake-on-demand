@@ -17,7 +17,10 @@ import ipaddress
 import json
 import logging
 import os
+import queue
 import re
+import shutil
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -92,6 +95,11 @@ def config_for_editing(raw: dict) -> dict:
         server["busy_checks"] = checks
         server.setdefault("power_sensor", "")
         server.setdefault("awake_above_watts", 0)
+        pc = server.get("power_cycle") or {}
+        if isinstance(pc, str):
+            pc = {"entity_id": pc}
+        server["power_cycle"] = {"entity_id": pc.get("entity_id", ""), "off_seconds": pc.get("off_seconds", 15),
+                                 "max_per_day": pc.get("max_per_day", 1)}
         for key, svc in (server.get("services") or {}).items():
             svc.setdefault("hosts", [])
             by_service[str(key).lower()] = svc
@@ -103,6 +111,7 @@ def config_for_editing(raw: dict) -> dict:
     fwd.setdefault("ignore_wake_paths", [])
     fwd.setdefault("ignore_wake_user_agents", [])
     fwd.setdefault("waiting_page", True)
+    fwd.setdefault("wake_limit_per_day", 0)
     data["proxies"] = dict(data.get("proxies") or {})
     n = dict(data.get("notifications") or {})
     for ev in notify.EVENTS:
@@ -124,7 +133,14 @@ def config_for_editing(raw: dict) -> dict:
     hist.setdefault("max_size_mb", 0)
     data["history"] = hist
     energy = dict(data.get("energy") or {})
-    data["energy"] = {"price_per_kwh": energy.get("price_per_kwh", 0), "currency": energy.get("currency", "€")}
+    data["energy"] = {"price_per_kwh": energy.get("price_per_kwh", 0), "currency": energy.get("currency", "€"),
+                      "price_sensor": energy.get("price_sensor", "")}
+    ups = dict(data.get("ups") or {})
+    ups_servers = ups.get("servers") or []
+    data["ups"] = {"entity_id": ups.get("entity_id", ""), "state": ups.get("state", "on"),
+                   "delay_minutes": ups.get("delay_minutes", 2),
+                   "servers": [k for k in re.split(r"[,\s]+", ups_servers) if k] if isinstance(ups_servers, str)
+                   else _as_list(ups_servers)}
     pres = dict(data.get("presence") or {})
     data["presence"] = {"entities": _as_list(pres.get("entities")) if not isinstance(pres.get("entities"), str)
                         else [e for e in re.split(r"[,\s]+", pres["entities"]) if e],
@@ -224,6 +240,14 @@ def _clean_server(s: dict) -> dict:
             checks.append(item)
     if checks:
         server["busy_checks"] = checks
+    pc = server.pop("power_cycle", None) or {}
+    if isinstance(pc, dict) and str(pc.get("entity_id") or "").strip():
+        clean = {"entity_id": str(pc["entity_id"]).strip()}
+        if pc.get("off_seconds") not in (None, "") and float(pc["off_seconds"]) != 15:
+            clean["off_seconds"] = float(pc["off_seconds"])
+        if pc.get("max_per_day") not in (None, "") and int(float(pc["max_per_day"])) != 1:
+            clean["max_per_day"] = int(float(pc["max_per_day"]))
+        server["power_cycle"] = clean
     return server
 
 
@@ -252,6 +276,8 @@ def _clean_for_file(data: dict) -> dict:
     }
     if fwd.get("waiting_page", True) is False:
         out["forward_auth"]["waiting_page"] = False
+    if int(float(fwd.get("wake_limit_per_day") or 0)) > 0:
+        out["forward_auth"]["wake_limit_per_day"] = int(float(fwd["wake_limit_per_day"]))
     proxies = {str(k).strip(): str(v).strip() for k, v in (data.get("proxies") or {}).items() if str(k).strip()}
     if proxies:
         out["proxies"] = proxies
@@ -285,9 +311,24 @@ def _clean_for_file(data: dict) -> dict:
     if hist_out:
         out["history"] = hist_out
     energy = data.get("energy") or {}
-    if float(energy.get("price_per_kwh") or 0):
-        out["energy"] = {"price_per_kwh": float(energy["price_per_kwh"]),
+    sensor = str(energy.get("price_sensor") or "").strip()
+    if float(energy.get("price_per_kwh") or 0) or sensor:
+        out["energy"] = {"price_per_kwh": float(energy.get("price_per_kwh") or 0),
                          "currency": str(energy.get("currency") or "€")}
+        if sensor:
+            out["energy"]["price_sensor"] = sensor
+    ups = data.get("ups") or {}
+    if str(ups.get("entity_id") or "").strip():
+        clean = {"entity_id": str(ups["entity_id"]).strip()}
+        if str(ups.get("state") or "on").strip() != "on":
+            clean["state"] = str(ups["state"]).strip()
+        if ups.get("delay_minutes") not in (None, "") and float(ups["delay_minutes"]) != 2:
+            clean["delay_minutes"] = float(ups["delay_minutes"])
+        keys = _as_list(ups.get("servers")) if not isinstance(ups.get("servers"), str) \
+            else [k for k in re.split(r"[,\s]+", ups["servers"]) if k]
+        if keys:
+            clean["servers"] = keys
+        out["ups"] = clean
     pres = data.get("presence") or {}
     ents = _as_list(pres.get("entities"))
     if ents:
@@ -458,12 +499,25 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     admin_only = {"get_config", "put_config", "get_raw", "put_raw", "test_server", "test_notify",
                   "test_homeassistant", "test_mqtt", "add_ignore", "history_clear", "history_info",
                   "list_events", "list_logs", "config_versions", "config_version", "config_restore",
-                  "export_events", "export_daily", "report_now", "set_switch"}
+                  "export_events", "export_daily", "report_now", "set_switch", "diagnose", "test_sleep"}
+    streams = {"n": 0}
+    streams_lock = threading.Lock()
+    MAX_STREAMS = 8
+    STREAM_SECONDS = 300
 
     def role() -> str:
         if session.get("auth"):
             return "admin"
         return sso.role(request) if sso.user(request) else "admin"
+
+    def current_user() -> str:
+        """Name for the audit log: the SSO user, or "admin" for the password login."""
+        if session.get("auth"):
+            return "admin"
+        return sso.user(request) or "admin"
+
+    def audit(action: str, server: str = "", detail: str = "") -> None:
+        state.audit(current_user(), action, server, detail)
 
     @bp.before_request
     def guard():
@@ -582,12 +636,20 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 "awake_warning_hours": server.awake_warning_hours,
                 "depends_on": [cfg.servers[d].name for d in server.depends_on],
                 "needed_by": [cfg.servers[d].name for d in cfg.dependents_of(skey)],
+                "power_cycle": server.power_cycle.entity_id if server.power_cycle else "",
                 **info,
             })
         mq = auto.mqtt
+        limited = events.limited_clients(cfg.wake_limit_per_day, time.time() - 86400)
+        if role() != "admin":
+            limited = [{**c, "client": "", "user_agent": ""} for c in limited]
         return jsonify(ok=True, servers=servers, stats=events.stats(), role=role(),
                        presence=None if not cfg.presence else {"home": auto.home, "who": auto.home_names},
-                       energy={"price_per_kwh": cfg.price_per_kwh, "currency": cfg.currency},
+                       energy={"price_per_kwh": cfg.price_per_kwh, "currency": cfg.currency,
+                               "price_now": auto.price if cfg.price_sensor else None},
+                       ups=None if not cfg.ups else {"on_battery": state.on_battery,
+                                                     "since": auto._battery_since},
+                       wake_limit={"per_day": cfg.wake_limit_per_day, "clients": limited},
                        history_persistent=events.persistent,
                        config_writable=_config_writable(),
                        mqtt={"enabled": bool(cfg.mqtt and cfg.mqtt.enabled),
@@ -606,6 +668,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             return e
         if not server.sleep:
             return err(400, "No sleep method configured for this server")
+        audit("sleep", server.key)
         ok, message = state.sleep_server(server.key, source="dashboard")
         if not ok:
             return err(502, message)
@@ -622,6 +685,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             return err(400, "hours must be a number")
         until = 0.0 if hours == 0 else time.time() + (hours if hours > 0 else 24 * 365 * 10) * 3600
         state.runtime.set_keep_awake(server.key, until)
+        audit("keep_awake", server.key, "off" if not until else ("permanent" if hours < 0 else f"{hours:g} h"))
         LOG.info("Dashboard: keep %s awake %s", server.name,
                  "off" if not until else ("until switched off" if hours < 0 else f"for {hours:g} h"))
         if hours and not automation().up.get(server.key):
@@ -639,6 +703,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         if flag not in core.Runtime.FLAGS:
             return err(400, "flag must be one of " + ", ".join(core.Runtime.FLAGS))
         state.runtime.set_enabled(server.key, flag, bool(body.get("enabled")))
+        audit("switch", server.key, f"{flag} {'on' if body.get('enabled') else 'off'}")
         LOG.info("Dashboard: %s for %s %s", flag, server.name, "on" if body.get("enabled") else "off")
         if automation().mqtt:
             automation().mqtt.publish_server(server.key)
@@ -650,6 +715,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         names = {k: s.name for k, s in state.cfg.servers.items()}
         data["names"] = {k: names.get(k, k) for k in set(data["servers"]) | set(data["energy"])}
         data["price_per_kwh"], data["currency"] = state.cfg.price_per_kwh, state.cfg.currency
+        data["price_sensor"] = bool(state.cfg.price_sensor)
         if role() != "admin":   # client IPs are for admins
             data["clients"] = [{**c, "client": "", "user_agent": ""} for c in data["clients"]]
         return jsonify(ok=True, **data)
@@ -696,9 +762,10 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     @bp.post("/api/history/clear")
     def history_clear():
         kind = (request.get_json(silent=True) or {}).get("kind") or None
-        if kind not in (None, "wake", "suppressed", "rejected", "config", "sleep", "power", "warning"):
+        if kind not in (None, "wake", "suppressed", "rejected", "config", "sleep", "power", "warning", "audit"):
             return err(400, "Unknown event type")
         n = events.clear(kind)
+        audit("history_clear", "", kind or "all")
         LOG.info("Dashboard: history cleared (%s, %d rows)", kind or "all", n)
         return jsonify(ok=True, removed=n, **events.info())
 
@@ -724,6 +791,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         if not svc:
             return err(404, "Unknown service")
         LOG.info("Dashboard wake for %s", svc.name)
+        audit("wake", svc.server, svc.name)
 
         state.note_activity(svc.server)
         state.wake_service(svc, source="dashboard", client=request.remote_addr or "", wait=False)
@@ -756,6 +824,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         _version_after(detail)
         state.apply(cfg)
         events.record_config(detail)
+        audit("config", "", detail)
         LOG.info("Config updated from dashboard (%s): %d server(s), %d service(s)",
                  detail, len(cfg.servers), len(cfg.services))
         return jsonify(ok=True, config=config_for_editing(_read_raw()))
@@ -815,6 +884,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         _version_after("yaml")
         state.apply(cfg)
         events.record_config("yaml")
+        audit("config", "", "yaml")
         LOG.info("Config updated from dashboard (YAML editor)")
         return jsonify(ok=True)
 
@@ -872,6 +942,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         _version_after(f"restored version {vid}")
         state.apply(cfg)
         events.record_config(f"restored version {vid}")
+        audit("config", "", f"restored version {vid}")
         LOG.info("Config restored to version %d from the dashboard", vid)
         return jsonify(ok=True)
 
@@ -882,7 +953,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         server = dict(body.get("server") or {})
         server.setdefault("services", {})
         if not server["services"]:
-            server["services"] = {"_probe": {"port": 9}}  # parse_config needs one service
+            server["services"] = {"probe-": {"port": 9}}  # parse_config needs one service
         try:
             cfg = core.parse_config({"servers": {"test": server}})
         except core.ConfigError as e:
@@ -897,7 +968,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             except OSError as e:
                 result["packet"] = f"error: {e}"
         futures = {k: pool.submit(waker.service_up, s, 1.0)
-                   for k, s in cfg.services.items() if k != "_probe"}
+                   for k, s in cfg.services.items() if k != "probe-"}
         result["services"] = [{"key": k, "port": cfg.services[k].port, "reachable": f.result()}
                               for k, f in futures.items()]
         return jsonify(result)
@@ -969,6 +1040,199 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         if value not in lst:
             lst.append(value)
         return _save(data, f"ignore {kind} {value}")
+
+    # -- sleep test, diagnose ---------------------------------------------------- #
+    @bp.post("/api/test/sleep")
+    def test_sleep():
+        """Checks the sleep method of a (possibly unsaved) server without putting it to sleep."""
+        body = _restore_secrets(request.get_json(silent=True) or {}, _read_raw_or_empty())
+        server = dict(body.get("server") or {})
+        server["services"] = {"probe-": {"port": 9}}
+        raw = _read_raw_or_empty()
+        try:
+            cfg = core.parse_config({"servers": {"test": server}, "homeassistant": raw.get("homeassistant")},
+                                    env_token=os.environ.get("WAKE_API_TOKEN"))
+        except core.ConfigError as e:
+            return err(400, str(e))
+        srv = cfg.servers["test"]
+        if not srv.sleep:
+            return err(400, "No sleep method set")
+        try:
+            message = power.test_sleep(srv.sleep, srv.ip, cfg.homeassistant)
+        except power.PowerError as e:
+            return err(502, str(e))
+        audit("test_sleep", str(body.get("key") or ""), srv.sleep.method)
+        return jsonify(ok=True, message=message)
+
+    def _route_source(ip: str) -> str:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect((ip, 9))
+                return sock.getsockname()[0]
+        except OSError:
+            return ""
+
+    @bp.get("/api/diagnose")
+    def diagnose():
+        """Self-check of the setup. status: ok | warn | error."""
+        cfg, wakers = state.snapshot()
+        checks: list[dict] = []
+
+        def add(area: str, name: str, status: str, detail: str = "") -> None:
+            checks.append({"area": area, "name": name, "status": status, "detail": detail})
+
+        add("app", "Version", "ok", os.environ.get("WAKE_VERSION") or "dev")
+        add("app", "Config file", "ok" if _config_writable() else "warn",
+            str(state.config_path or "in memory") + ("" if _config_writable() else " – read-only, the dashboard "
+                                                     "cannot save settings"))
+        add("app", "History", "ok" if events.persistent else "warn",
+            events.path if events.persistent else "in memory – lost on restart, mount /data writable")
+        tz = os.environ.get("TZ", "")
+        add("app", "Time zone", "ok" if tz else "warn",
+            f"{tz} ({time.strftime('%H:%M %Z')})" if tz else f"TZ not set, using {time.strftime('%Z')} – "
+            "quiet hours and schedules follow this clock")
+
+        probes = {k: pool.submit(wakers[s.server].service_up, s, 1.0) for k, s in cfg.services.items()}
+        if any(s.sleep and s.sleep.method == "ssh" for s in cfg.servers.values()):
+            ssh = shutil.which("ssh")
+            add("app", "ssh client", "ok" if ssh else "error", ssh or "not installed")
+        for key, srv in cfg.servers.items():
+            area = srv.name
+            if srv.uses_wol:
+                src = _route_source(srv.ip)
+                if srv.wake_relay:
+                    add(area, "Magic packet", "ok", f"sent through the relay {srv.wake_relay.url}")
+                elif not src:
+                    add(area, "Magic packet", "error", f"no route to {srv.ip}")
+                else:
+                    try:
+                        same = ipaddress.ip_address(src) in ipaddress.ip_network(f"{srv.ip}/24", strict=False)
+                    except ValueError:
+                        same = False
+                    add(area, "Magic packet", "ok" if same else "warn",
+                        f"sent from {src} to {srv.broadcast}" + ("" if same else
+                        " – the container is not in the server's network; broadcasts usually need "
+                        "network_mode: host, a directed broadcast or a wake relay"))
+            if srv.sleep and srv.sleep.method == "ssh" and srv.sleep.key:
+                path = srv.sleep.key
+                if not os.path.exists(path):
+                    add(area, "SSH key", "error", f"{path} not found")
+                elif not os.access(path, os.R_OK):
+                    add(area, "SSH key", "error", f"{path} not readable for this user")
+                else:
+                    add(area, "SSH key", "ok", path)
+            for k, svc in cfg.services.items():
+                if svc.server == key:
+                    up = probes[k].result()
+                    add(area, f"Service {svc.name}", "ok" if up else "warn",
+                        f"{srv.ip}:{svc.port} " + ("answers" if up else "does not answer (asleep?)"))
+
+        entities: dict[str, str] = {}
+        for srv in cfg.servers.values():
+            for ent, what in ((srv.power_sensor, "power sensor"),
+                              (srv.calendar.entity_id if srv.calendar else "", "calendar"),
+                              (srv.power_cycle.entity_id if srv.power_cycle else "", "smart plug"),
+                              (srv.ha_wake.entity_id if srv.ha_wake else "", "wake"),
+                              (srv.sleep.call.entity_id if srv.sleep and srv.sleep.call else "", "sleep")):
+                if ent:
+                    entities[ent] = f"{srv.name}: {what}"
+            for c in srv.busy_checks:
+                if getattr(c, "entity_id", ""):
+                    entities[c.entity_id] = f"{srv.name}: busy check"
+        if cfg.ups:
+            entities[cfg.ups.entity_id] = "UPS"
+        if cfg.price_sensor:
+            entities[cfg.price_sensor] = "electricity price"
+        for ent in cfg.presence.entities if cfg.presence else ():
+            entities[ent] = "presence"
+        if cfg.homeassistant.enabled:
+            try:
+                known = {st.get("entity_id"): st.get("state") for st in power.ha_get(cfg.homeassistant, "/api/states")
+                         if isinstance(st, dict)}
+                add("Home Assistant", "Connection", "ok", cfg.homeassistant.url)
+                for ent, what in sorted(entities.items()):
+                    if ent in known:
+                        add("Home Assistant", ent, "ok", f"{what} · {known[ent]}")
+                    else:
+                        add("Home Assistant", ent, "error", f"{what} · entity not found")
+            except urllib.error.HTTPError as e:
+                add("Home Assistant", "Connection", "error",
+                    "token rejected (401)" if e.code == 401 else f"HTTP {e.code}")
+            except (OSError, ValueError) as e:
+                add("Home Assistant", "Connection", "error", f"not reachable: {getattr(e, 'reason', e)}")
+        if cfg.mqtt and cfg.mqtt.enabled:
+            mq = automation().mqtt
+            add("MQTT", "Broker", "ok" if mq and mq.connected else "error",
+                f"{cfg.mqtt.host}" + ("" if mq and mq.connected else " – not connected"))
+        if cfg.notifications.targets:
+            add("app", "Notifications", "ok", f"{len(cfg.notifications.targets)} target(s)")
+        worst = "error" if any(c["status"] == "error" for c in checks) else \
+            "warn" if any(c["status"] == "warn" for c in checks) else "ok"
+        return jsonify(ok=True, status=worst, checks=checks)
+
+    # -- timeline, trends ----------------------------------------------------------- #
+    @bp.get("/api/timeline")
+    def timeline():
+        day = request.args.get("day") or time.strftime("%Y-%m-%d")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            return err(400, "day must be YYYY-MM-DD")
+        try:
+            data = events.timeline(day)
+        except ValueError:
+            return err(400, "day must be YYYY-MM-DD")
+        names = {k: s.name for k, s in state.cfg.servers.items()}
+        data["names"] = names
+        if role() != "admin":
+            for ev in data["events"]:
+                ev["client"] = ""
+        return jsonify(ok=True, **data)
+
+    @bp.get("/api/trends")
+    def trends():
+        months = max(2, min(request.args.get("months", 12, type=int), 36))
+        data = events.trends(months)
+        data["names"] = {k: s.name for k, s in state.cfg.servers.items()}
+        return jsonify(ok=True, **data)
+
+    # -- live updates (Server-Sent Events) ----------------------------------------------- #
+    @bp.get("/api/stream")
+    def stream():
+        with streams_lock:
+            if streams["n"] >= MAX_STREAMS:
+                return err(503, "Too many live connections – the dashboard falls back to polling")
+            streams["n"] += 1
+        q: queue.Queue = queue.Queue(maxsize=200)
+
+        def listener(event: str, server: str, data: dict) -> None:
+            try:
+                q.put_nowait({"event": event, "server": server,
+                              **{k: v for k, v in data.items() if isinstance(v, (str, int, float, bool, type(None)))}})
+            except queue.Full:
+                pass
+
+        state.listeners.append(listener)
+
+        def gen():
+            try:
+                yield "retry: 3000\nevent: hello\ndata: {}\n\n"
+                end = time.monotonic() + STREAM_SECONDS
+                while time.monotonic() < end:
+                    try:
+                        item = q.get(timeout=15)
+                    except queue.Empty:
+                        yield ": ping\n\n"
+                        continue
+                    yield f"event: change\ndata: {json.dumps(item, default=str)}\n\n"
+            finally:
+                try:
+                    state.listeners.remove(listener)
+                except ValueError:
+                    pass
+                with streams_lock:
+                    streams["n"] -= 1
+
+        return Response(gen(), mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @bp.errorhandler(404)
     def not_found(_e):

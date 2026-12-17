@@ -60,6 +60,10 @@ class Automation:
         self._cal_woken: set[str] = set()
         self._backup_active: dict[str, float] = {} # server -> when the current backup window started
         self._last_maint = 0.0
+        # PR5
+        self.price: float | None = None            # current dynamic price per kWh
+        self._battery_since: float | None = None
+        self._ups_slept = False
 
     # -- lifecycle ------------------------------------------------------------ #
     def start(self) -> None:
@@ -98,6 +102,8 @@ class Automation:
         with self._lock:
             since, self.last_tick = self.last_tick, now
         self._presence(cfg, now, up)
+        self._read_price(cfg)
+        self._ups(cfg, now, up)
         for key, server in cfg.servers.items():
             if server.power_sensor:
                 up[key] = self._sample_energy(key, server, up.get(key, False), now)
@@ -236,8 +242,68 @@ class Automation:
         last = self._energy_ts.get(key)
         self._energy_ts[key] = now
         if last is not None and now > last:
-            self.state.events.add_energy(key, watts, min(now - last, ENERGY_MAX_GAP), awake, now)
+            self.state.events.add_energy(key, watts, min(now - last, ENERGY_MAX_GAP), awake, now,
+                                         price=self.price if self.state.cfg.price_sensor else None)
         return awake
+
+    # -- dynamic price (Tibber, aWATTar, Nordpool … in Home Assistant) ----------- #
+    def _read_price(self, cfg: Any) -> None:
+        if not cfg.price_sensor:
+            self.price = None
+            return
+        try:
+            st = power.ha_state(cfg.homeassistant, cfg.price_sensor)
+            value = float(st.get("state"))
+        except Exception as err:  # noqa: BLE001 - keep the last price
+            LOG.debug("Price sensor %s: %s", cfg.price_sensor, err)
+            return
+        unit = str((st.get("attributes") or {}).get("unit_of_measurement") or "").lower()
+        if unit.startswith(("ct", "cent", "c/")):
+            value /= 100            # ct/kWh -> €/kWh
+        self.price = value
+
+    # -- UPS: on battery -> sleep the servers, no wakes ------------------------------ #
+    def _ups(self, cfg: Any, now: float, up: dict[str, bool]) -> None:
+        ups = cfg.ups
+        if not ups:
+            self.state.on_battery = False
+            self._battery_since = None
+            return
+        try:
+            value = str(power.ha_state(cfg.homeassistant, ups.entity_id).get("state", ""))
+        except Exception as err:  # noqa: BLE001 - HA down: keep the last state
+            LOG.debug("UPS %s: %s", ups.entity_id, err)
+            return
+        on_battery = value == ups.state or (ups.state and value.split()[:1] == [ups.state])
+        if not on_battery:
+            if self.state.on_battery:
+                LOG.info("UPS: power is back")
+                self.state._emit("ups", "", on_battery=False)
+            self.state.on_battery, self._battery_since, self._ups_slept = False, None, False
+            return
+        if self._battery_since is None:
+            self._battery_since = now
+            self.state.on_battery = True
+            LOG.warning("UPS: running on battery – no wakes until power is back")
+            self.state.events.record_warning("", "UPS on battery")
+            self.state.notifier.notify("ups", state=value)
+            self.state._emit("ups", "", on_battery=True)
+        if self._ups_slept or now - self._battery_since < ups.delay_minutes * 60:
+            return
+        self._ups_slept = True
+        for key in ups.servers or [k for k, s in cfg.servers.items() if s.sleep]:
+            server = cfg.servers.get(key)
+            if server and server.sleep and up.get(key) and key not in self.busy:
+                LOG.warning("UPS: putting %s to sleep", server.name)
+                self.busy.add(key)
+
+                def run(key: str = key) -> None:
+                    try:
+                        self.state.sleep_server(key, source="ups", reason="on battery")
+                    finally:
+                        self.busy.discard(key)
+
+                threading.Thread(target=run, daemon=True, name=f"ups-sleep-{key}").start()
 
     # -- presence ------------------------------------------------------------- #
     def _presence(self, cfg: Any, now: float, up: dict[str, bool]) -> None:
@@ -406,10 +472,10 @@ class Automation:
             "watts": self.watts.get(key),
         }
         if server and server.power_sensor:
-            kwh = state.events.energy_today(key)
+            kwh, cost = state.events.energy_today_full(key)
             info["energy_today_kwh"] = kwh
-            if state.cfg.price_per_kwh:
-                info["cost_today"] = round(kwh * state.cfg.price_per_kwh, 2)
+            if state.cfg.price_per_kwh or state.cfg.price_sensor:
+                info["cost_today"] = cost
         if server and server.auto_sleep_minutes and since and not info["holds"]:
             info["sleep_in"] = max(0, round(self.idle_limit(server) - self.idle_for(key)))
         if server and server.awake_warning_hours and since:
@@ -441,7 +507,7 @@ def build_report(state: "State", period: str, days: int, now: float | None = Non
     t = REPORT_DE if de else REPORT_EN
     data = state.events.charts(days + 1, now)
     n = len(data["days"]) - 1                 # leave out today
-    lines, totals = [], {"wakes": 0, "timeouts": 0, "kwh": 0.0, "saved_kwh": 0.0}
+    lines, totals = [], {"wakes": 0, "timeouts": 0, "kwh": 0.0, "saved_kwh": 0.0, "cost": 0.0, "saved_cost": 0.0}
     energy = state.events.energy_days(data["days"][:n])
     for key, v in data["servers"].items():
         name = cfg.servers[key].name if key in cfg.servers else key
@@ -457,12 +523,14 @@ def build_report(state: "State", period: str, days: int, now: float | None = Non
             line += f", {e['total_kwh']:.2f} kWh"
             totals["kwh"] += e["total_kwh"]
             totals["saved_kwh"] += e.get("saved_kwh") or 0
+            totals["cost"] += e.get("total_cost") or 0
+            totals["saved_cost"] += e.get("saved_cost") or 0
         lines.append(line)
         totals["wakes"] += ok
         totals["timeouts"] += to
-    if totals["kwh"] and cfg.price_per_kwh:
-        lines.append(f"{t['energy']} {totals['kwh']:.2f} kWh = {totals['kwh'] * cfg.price_per_kwh:.2f} {cfg.currency}"
-                     + (f", {t['saved']} ≈ {totals['saved_kwh'] * cfg.price_per_kwh:.2f} {cfg.currency}"
+    if totals["kwh"] and (cfg.price_per_kwh or cfg.price_sensor):
+        lines.append(f"{t['energy']} {totals['kwh']:.2f} kWh = {totals['cost']:.2f} {cfg.currency}"
+                     + (f", {t['saved']} ≈ {totals['saved_cost']:.2f} {cfg.currency}"
                         if totals["saved_kwh"] > 0 else ""))
     top = state.events.top_clients(days, now, limit=1)
     if top:
