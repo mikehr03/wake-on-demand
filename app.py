@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hmac
 import http.client
+import ipaddress
 import logging
 import os
 import re
@@ -96,6 +97,65 @@ class PowerCycleConfig:
 
 
 @dataclass(frozen=True)
+class QuietExcept:
+    """Requests that still wake a server during its quiet hours (e.g. from the internal proxy)."""
+    proxies: tuple = ()                   # ip_network of the asking proxy
+    proxy_names: tuple[str, ...] = ()     # names from `proxies:` (lower case)
+    clients: tuple = ()                   # ip_network of the client (X-Forwarded-For / X-Real-IP)
+    text: tuple[str, ...] = ()            # as configured, for the dashboard
+
+    def match(self, proxy_ip: str, proxy_name: str, client: str) -> str | None:
+        """What made the request an exception, or None."""
+        def addr(value: str):
+            try:
+                return ipaddress.ip_address((value or "").split("%")[0].strip())
+            except ValueError:
+                return None
+        p, c = addr(proxy_ip), addr(client)
+        if p and any(p in net for net in self.proxies):
+            return f"proxy {proxy_name or proxy_ip}"
+        if proxy_name and proxy_name.lower() in self.proxy_names:
+            return f"proxy {proxy_name}"
+        if c and any(c in net for net in self.clients):
+            return f"client {client}"
+        return None
+
+
+def parse_quiet_except(raw: Any, where: str) -> QuietExcept | None:
+    """{proxies: [192.168.7.67, "Zoraxy intern"], clients: [192.168.0.0/16]} – a plain list means proxies."""
+    if not raw:
+        return None
+    if isinstance(raw, (str, list, tuple)):
+        raw = {"proxies": raw}
+    if not isinstance(raw, dict) or set(raw) - {"proxies", "clients"}:
+        raise ConfigError(f"{where}.quiet_hours_except takes proxies and clients (lists of IPs, networks or "
+                          "proxy names)")
+
+    def items(value: Any) -> list[str]:
+        if isinstance(value, str):
+            value = re.split(r"[,\n]", value)
+        return [str(v).strip() for v in value or [] if str(v).strip()]
+
+    nets, names, clients, text = [], [], [], []
+    for item in items(raw.get("proxies")):
+        try:
+            nets.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            names.append(item.lower())
+        text.append(item)
+    for item in items(raw.get("clients")):
+        try:
+            clients.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            raise ConfigError(f"{where}.quiet_hours_except.clients: '{item}' is not an IP address or network") \
+                from None
+        text.append(item)
+    if not text:
+        return None
+    return QuietExcept(tuple(nets), tuple(names), tuple(clients), tuple(text))
+
+
+@dataclass(frozen=True)
 class UPSConfig:
     entity_id: str                        # e.g. binary_sensor.ups_on_battery or sensor.ups_status
     state: str = "on"                     # value that means "on battery" (NUT: OB, "OB DISCHRG" …)
@@ -142,6 +202,7 @@ class Server:
     backup_windows: tuple[timeplan.Window, ...] = ()
     wake_relay: power.RelayConfig | None = None
     power_cycle: PowerCycleConfig | None = None      # PR5
+    quiet_hours_except: QuietExcept | None = None    # requests that still wake during quiet hours
 
     def in_quiet_hours(self, now: time.struct_time | None = None) -> bool:
         return timeplan.in_any(self.quiet_hours, now)
@@ -187,6 +248,7 @@ class Config:
     price_sensor: str = ""                # HA sensor with the current price per kWh (Tibber, aWATTar …)
     wake_limit_per_day: int = 0           # >0: a client (IP + User-Agent) may wake at most this often in 24 h
     ups: UPSConfig | None = None
+    quiet_hours_except: QuietExcept | None = None   # default for servers without their own
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
@@ -293,6 +355,7 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
             wake_cooldown=_num(s, "wake_cooldown", float, where),
             reachable_cache_seconds=_num(s, "reachable_cache_seconds", float, where),
             quiet_hours=parse_quiet_hours(s.get("quiet_hours"), where),
+            quiet_hours_except=parse_quiet_except(s.get("quiet_hours_except"), where),
             **_parse_server_options(s, where),
         )
         if not 0 < server.wake_port < 65536:
@@ -407,6 +470,7 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         price_sensor=price_sensor,
         wake_limit_per_day=wake_limit,
         ups=ups,
+        quiet_hours_except=parse_quiet_except(fwd.get("quiet_hours_except"), "forward_auth"),
     )
 
 
@@ -1248,7 +1312,13 @@ def create_app(
         server = cfg.servers[svc.server]
         browser = cfg.waiting_page and is_browser_navigation(request.headers)
         if not reason and state.quiet_now(server):
-            reason = "quiet hours"
+            exc = server.quiet_hours_except or cfg.quiet_hours_except
+            proxy_ip = request.remote_addr or ""
+            why = exc.match(proxy_ip, cfg.proxy_name(proxy_ip), client_ip()) if exc else None
+            if why:
+                LOG.info("Quiet hours for %s, but %s is an exception – waking", server.name, why)
+            else:
+                reason = "quiet hours"
         if not reason and state.on_battery:
             reason = "on battery (UPS)"
         if not reason and cfg.wake_limit_per_day:

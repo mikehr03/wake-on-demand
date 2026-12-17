@@ -181,6 +181,12 @@
             <h3>Proxy names</h3>
             <p class="muted small">Name the reverse proxies that ask wake-on-demand, so the history shows where a request came from. One per line: <code>IP = Name</code></p>
             <textarea id="proxies" rows="3" spellcheck="false" placeholder="10.0.20.2 = DMZ Zoraxy"></textarea>
+            <h4>Exceptions to quiet hours (all servers)</h4>
+            <div class="grid2">
+              <label>Requests through these proxies still wake<input id="qeProxies" placeholder="192.168.7.67, Zoraxy intern"></label>
+              <label>Requests from these clients still wake<input id="qeClients" placeholder="192.168.7.0/24, 192.168.10.0/24"></label>
+            </div>
+            <p class="muted small">So quiet hours only apply from outside: e.g. the internal proxy, or your home networks. Proxies: IP, network or a name from the list above. Clients: IP or network, taken from X-Forwarded-For – only reliable if your proxy sets that header itself. A server's own exceptions replace these.</p>
           </div>
 
           <div class="card">
@@ -359,6 +365,10 @@
       <div class="grid2">
         <label>Quiet hours (one per line)<textarea data-f="quiet_hours" rows="3" spellcheck="false" placeholder="mon-fri 23:00-06:00&#10;sat,sun 01:00-09:00"></textarea></label>
         <label>Scheduled wake (one per line)<textarea data-f="wake_schedule" rows="3" spellcheck="false" placeholder="mon-fri 18:00&#10;sat,sun 10:00"></textarea></label>
+      </div>
+      <div class="grid2">
+        <label>Quiet hours don't apply to requests through these proxies<input data-f="quiet_hours_except.proxies" placeholder="192.168.7.67, Zoraxy intern"></label>
+        <label>…or from these clients (IP or network)<input data-f="quiet_hours_except.clients" placeholder="192.168.7.0/24"></label>
       </div>
       <p class="muted small">Quiet hours: no automatic wakes in these windows; "Wake now" still works. Days are optional, e.g. mon-fri, sat,sun, weekdays, weekend (German works too: werktags, mo-fr). A window past midnight belongs to the day it starts. Times are server time (TZ).</p>
       <h4>Sleep &amp; power</h4>

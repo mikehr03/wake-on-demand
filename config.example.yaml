@@ -21,6 +21,10 @@ servers:
     # quiet_hours:
     #   - "mon-fri 23:00-06:00"    # past midnight: belongs to the day it starts on
     #   - "sat,sun 01:00-09:00"
+    # Requests that still wake during quiet hours, so they only apply from outside.
+    # quiet_hours_except:
+    #   proxies: [192.168.7.67, "Internal Zoraxy"]   # IP, network or a name from proxies:
+    #   clients: [192.168.0.0/16]                     # client IP (X-Forwarded-For / X-Real-IP)
 
     # --- Optional (since 1.4) – all off unless set ---------------------------------
     # wake_schedule: ["mon-fri 18:00", "sat,sun 10:00"]   # wake at these times
@@ -102,6 +106,9 @@ forward_auth:
   waiting_page: true
   # A client (IP + User-Agent) may wake the servers at most this often in 24 h; 0 = no limit.
   # wake_limit_per_day: 10
+  # Default exceptions to quiet hours for every server without its own quiet_hours_except.
+  # quiet_hours_except:
+  #   proxies: ["Internal Zoraxy"]
 
 # Optional: names for the reverse proxies that call wake-on-demand (shown in the history).
 # proxies:

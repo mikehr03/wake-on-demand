@@ -2,6 +2,10 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
+## Unreleased
+
+- **Exceptions to quiet hours** (`quiet_hours_except`, per server or under `forward_auth`): requests through the internal proxy or from your own networks still wake the server, so quiet hours only apply from outside. Editable in the server form and under Settings → Proxy names.
+
 ## 1.4.0 – 2026-12-17
 
 First release after 1.1; it contains the work developed as 1.2, 1.3 and 1.4 (1.2 and 1.3 were never released on their own). Drop-in update for 1.1.
