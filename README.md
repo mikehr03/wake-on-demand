@@ -309,6 +309,43 @@ Again: everything is **off until configured**.
   YAML view lists the versions, shows a diff against the current file (secrets masked) and
   restores a version with one click.
 
+### Diagnosis, safety and live view (1.4)
+
+All new options are off unless configured.
+
+- **Self-check** – Settings → Self-check tests the setup without changing anything: config
+  file and history writable, time zone, from which address the magic packet leaves (and a hint
+  when the container is not in the server's network), SSH client and keys, every Home Assistant
+  entity in the config, MQTT and the services. The Docker image shows its version there.
+- **Test the sleep method** – a button in the server form checks SSH login (runs `true`
+  instead of the sleep command), webhook reachability (TCP only, the hook is not called) or
+  the Home Assistant entity/service, without putting anything to sleep.
+- **Emergency power cycle** – `power_cycle: {entity_id: switch.big_plug, off_seconds: 15,
+  max_per_day: 1}` on a server: when a wake times out, the smart plug is switched off and on
+  and the server is woken again. Needs "Restore on AC power loss" / "Power on after AC loss" in
+  the BIOS. Notification `on_power_cycle`, never while the UPS is on battery.
+- **Audit log** – who did what: wakes, sleeps, keep-awake, switches, settings, history deletes
+  from the dashboard (SSO user name, or "admin" for the password) and commands from Home
+  Assistant. History → "Audit log".
+- **Wake limit per client** – `forward_auth.wake_limit_per_day: 10`: a client (IP +
+  User-Agent) that woke the servers this often in 24 h gets no more wakes; the overview names
+  the app and offers "Ignore UA".
+- **Day timeline** – statistics tab: per day, when each server was awake, with every wake
+  (who and which app), sleep and warning.
+- **Boot time trend** – monthly average boot time per server from the daily summaries, so it
+  reaches back past the raw events. Rising times often mean a failing disk.
+- **Live updates** – the dashboard gets wakes, sleeps and power changes pushed (Server-Sent
+  Events on `/api/stream`) and only falls back to polling every 5 s when that does not work.
+  The dot next to the name is green while live. Behind a proxy, turn off response buffering
+  for `/api/stream` if updates arrive late (nginx: `X-Accel-Buffering` is already sent).
+- **Dynamic electricity price** – `energy.price_sensor: sensor.tibber_price` counts costs with
+  the price at that moment (Tibber, aWATTar, Octopus …); `price_per_kwh` stays the fallback.
+- **UPS protection** – `ups: {entity_id: sensor.ups_status, state: OB, delay_minutes: 2,
+  servers: [big]}`: while the UPS runs on battery no server is woken, and after the delay the
+  listed servers (or all with a sleep method) are put to sleep. Notification `on_ups`, MQTT
+  binary sensor "UPS on battery", hub events `on_battery` / `power_back`, Prometheus
+  `wake_on_demand_on_battery` and `wake_on_demand_price_per_kwh`.
+
 ### Login through Authelia or Authentik (optional)
 
 Put the dashboard behind your reverse proxy with Authelia/Authentik forward-auth and let

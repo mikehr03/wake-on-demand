@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS daily (
 CREATE TABLE IF NOT EXISTS energy (
     day TEXT NOT NULL, server TEXT NOT NULL,
     wh REAL DEFAULT 0, wh_awake REAL DEFAULT 0, awake_s REAL DEFAULT 0, s REAL DEFAULT 0,
+    cost REAL DEFAULT 0, priced_wh REAL DEFAULT 0,   -- with a dynamic price: cost of the priced part
     PRIMARY KEY (day, server)
 );
 CREATE TABLE IF NOT EXISTS config_versions (
@@ -107,6 +108,11 @@ class EventStore:
         self._lock = threading.Lock()
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.executescript(SCHEMA)
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(energy)")}
+        for col in ("cost", "priced_wh"):
+            if col not in cols:   # databases from a 1.3 pre-release
+                self._db.execute(f"ALTER TABLE energy ADD COLUMN {col} REAL DEFAULT 0")
+        self.fixed_price = 0.0    # price per kWh for energy without a dynamic price (set from the config)
         if self.persistent:
             self._db.execute("PRAGMA journal_mode=WAL")
             # Lets the size limit actually give space back to the file system.
@@ -295,6 +301,28 @@ class EventStore:
             row = self._db.execute("SELECT ts, status FROM events WHERE kind = 'power' AND server = ? "
                                    "ORDER BY id DESC LIMIT 1", (server,)).fetchone()
         return row[0] if row and row[1] == "up" else None
+
+    def record_audit(self, user: str, action: str, server: str = "", detail: str = "") -> None:
+        """Who did what (dashboard, Home Assistant): kind=audit, client=user, source=action."""
+        self._insert(kind="audit", status="ok", server=_clip(server), client=_clip(user, 200),
+                     source=_clip(action, 100), reason=_clip(detail))
+
+    def client_wakes(self, client: str, user_agent: str, since: float) -> int:
+        with self._lock:
+            return self._db.execute(
+                "SELECT COUNT(*) FROM events WHERE kind = 'wake' AND source = 'request' AND ts >= ? "
+                "AND client = ? AND user_agent = ?", (since, _clip(client), _clip(user_agent))).fetchone()[0]
+
+    def limited_clients(self, limit: int, since: float) -> list[dict]:
+        """Clients that reached the wake limit (for the dashboard notice)."""
+        if not limit:
+            return []
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT client, user_agent, COUNT(*) c FROM events WHERE kind = 'wake' AND source = 'request' "
+                "AND ts >= ? GROUP BY client, user_agent HAVING c >= ? ORDER BY c DESC LIMIT 10",
+                (since, limit)).fetchall()
+        return [{"client": r[0], "user_agent": r[1], "app": ua_family(r[1] or ""), "count": r[2]} for r in rows]
 
     def record_warning(self, server: str, reason: str) -> None:
         self._insert(kind="warning", server=server, reason=_clip(reason))
@@ -525,29 +553,38 @@ class EventStore:
         return data
 
     # -- energy ---------------------------------------------------------------------- #
-    def add_energy(self, server: str, watts: float, seconds: float, awake: bool, ts: float | None = None) -> None:
+    def add_energy(self, server: str, watts: float, seconds: float, awake: bool, ts: float | None = None,
+                   price: float | None = None) -> None:
+        """price: current price per kWh from a dynamic tariff; None = the fixed price applies."""
         day = time.strftime("%Y-%m-%d", time.localtime(ts or time.time()))
         wh = watts * seconds / 3600
+        cost, priced = (wh / 1000 * price, wh) if price is not None else (0.0, 0.0)
         with self._lock:
             self._db.execute(
-                "INSERT INTO energy (day, server, wh, wh_awake, awake_s, s) VALUES (?, ?, ?, ?, ?, ?) "
+                "INSERT INTO energy (day, server, wh, wh_awake, awake_s, s, cost, priced_wh) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(day, server) DO UPDATE SET wh = wh + excluded.wh, wh_awake = wh_awake + excluded.wh_awake, "
-                "awake_s = awake_s + excluded.awake_s, s = s + excluded.s",
-                (day, server, wh, wh if awake else 0, seconds if awake else 0, seconds))
+                "awake_s = awake_s + excluded.awake_s, s = s + excluded.s, cost = cost + excluded.cost, "
+                "priced_wh = priced_wh + excluded.priced_wh",
+                (day, server, wh, wh if awake else 0, seconds if awake else 0, seconds, cost, priced))
+
+    def _cost(self, wh: float, cost: float, priced_wh: float) -> float:
+        return cost + max(0.0, wh - priced_wh) / 1000 * self.fixed_price
 
     def energy_days(self, days: list[str]) -> dict:
         """server -> {kwh: [...], kwh_awake, awake_h_measured, measured_h}"""
         if not days:
             return {}
         with self._lock:
-            rows = self._db.execute("SELECT day, server, wh, wh_awake, awake_s, s FROM energy "
+            rows = self._db.execute("SELECT day, server, wh, wh_awake, awake_s, s, cost, priced_wh FROM energy "
                                     "WHERE day >= ? AND day <= ?", (days[0], days[-1])).fetchall()
         idx = {d: i for i, d in enumerate(days)}
         out: dict[str, dict] = {}
-        for day, server, wh, wh_awake, awake_s, secs in rows:
-            e = out.setdefault(server, {"kwh": [0.0] * len(days), "kwh_awake": 0.0, "awake_h": 0.0,
-                                        "measured_h": 0.0})
+        for day, server, wh, wh_awake, awake_s, secs, cost, priced in rows:
+            e = out.setdefault(server, {"kwh": [0.0] * len(days), "cost": [0.0] * len(days), "kwh_awake": 0.0,
+                                        "awake_h": 0.0, "measured_h": 0.0})
             e["kwh"][idx[day]] = round(wh / 1000, 3)
+            e["cost"][idx[day]] = round(self._cost(wh, cost or 0, priced or 0), 4)
             e["kwh_awake"] += wh_awake / 1000
             e["awake_h"] += awake_s / 3600
             e["measured_h"] += secs / 3600
@@ -557,6 +594,9 @@ class EventStore:
             # Always-on estimate: the average awake power over every measured hour.
             e["always_on_kwh"] = round(avg_awake_w * e["measured_h"] / 1000, 2) if avg_awake_w else None
             e["saved_kwh"] = round(e["always_on_kwh"] - total, 2) if avg_awake_w else None
+            e["total_cost"] = round(sum(e["cost"]), 2)
+            avg_price = (e["total_cost"] / total) if total else self.fixed_price
+            e["saved_cost"] = round(e["saved_kwh"] * avg_price, 2) if e["saved_kwh"] is not None else None
             e["avg_awake_w"] = round(avg_awake_w, 1) if avg_awake_w else None
             e["total_kwh"] = round(total, 2)
             e["kwh_awake"] = round(e["kwh_awake"], 3)
@@ -565,10 +605,17 @@ class EventStore:
         return out
 
     def energy_today(self, server: str) -> float:
+        return self.energy_today_full(server)[0]
+
+    def energy_today_full(self, server: str) -> tuple[float, float]:
+        """(kWh, cost) today."""
         day = time.strftime("%Y-%m-%d")
         with self._lock:
-            row = self._db.execute("SELECT wh FROM energy WHERE day = ? AND server = ?", (day, server)).fetchone()
-        return round(row[0] / 1000, 3) if row else 0.0
+            row = self._db.execute("SELECT wh, cost, priced_wh FROM energy WHERE day = ? AND server = ?",
+                                   (day, server)).fetchone()
+        if not row:
+            return 0.0, 0.0
+        return round(row[0] / 1000, 3), round(self._cost(row[0], row[1] or 0, row[2] or 0), 2)
 
     # -- who wakes the servers --------------------------------------------------------- #
     def top_clients(self, days: int = 30, now: float | None = None, limit: int = 10) -> list[dict]:
@@ -602,13 +649,85 @@ class EventStore:
                 f"SELECT {', '.join(COLUMNS)} FROM events WHERE ts >= ? ORDER BY id", (since,)).fetchall()
 
     def export_daily(self) -> list[tuple]:
+        """Daily rows; the last column is the energy cost (dynamic price where known, else the fixed one)."""
         self.rollup()
         with self._lock:
-            return self._db.execute(
+            rows = self._db.execute(
                 "SELECT d.day, d.server, d.wakes_ok, d.wakes_timeout, "
                 "CASE WHEN d.boot_n > 0 THEN ROUND(d.boot_sum / d.boot_n, 1) END, d.awake_h, d.sleeps, d.suppressed, "
-                "ROUND(COALESCE(e.wh, 0) / 1000, 3) FROM daily d LEFT JOIN energy e "
+                "ROUND(COALESCE(e.wh, 0) / 1000, 3), e.wh, e.cost, e.priced_wh FROM daily d LEFT JOIN energy e "
                 "ON e.day = d.day AND e.server = d.server ORDER BY d.day, d.server").fetchall()
+        out = []
+        for r in rows:
+            wh, cost, priced = r[9], r[10], r[11]
+            c = self._cost(wh, cost or 0, priced or 0) if wh else 0.0
+            out.append((*r[:9], round(c, 2) if (c or self.fixed_price) and wh else None))
+        return out
+
+    # -- day timeline and long-term trends ------------------------------------------------ #
+    def timeline(self, day: str) -> dict:
+        """One local day: awake intervals per server, wakes (with app and client), sleeps and warnings."""
+        start = time.mktime(time.strptime(day, "%Y-%m-%d"))
+        lt = time.localtime(start)
+        end = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+        now = time.time()
+        with self._lock:
+            q = self._db.execute
+            before = q("SELECT server, status FROM events WHERE id IN (SELECT MAX(id) FROM events "
+                       "WHERE kind = 'power' AND ts < ? GROUP BY server)", (start,)).fetchall()
+            power = q("SELECT ts, server, status FROM events WHERE kind = 'power' AND ts >= ? AND ts < ? "
+                      "ORDER BY ts", (start, end)).fetchall()
+            marks = q("SELECT ts, kind, status, server, service, client, user_agent, source, reason, wait_seconds "
+                      "FROM events WHERE kind IN ('wake', 'sleep', 'warning') AND ts >= ? AND ts < ? ORDER BY ts",
+                      (start, end)).fetchall()
+        intervals: dict[str, list[list[float]]] = {}
+        up_since: dict[str, float | None] = {k: (start if st == "up" else None) for k, st in before}
+        for ts, server, status in power:
+            if status == "up":
+                if up_since.get(server) is None:
+                    up_since[server] = ts
+            else:
+                a = up_since.get(server)
+                if a is not None:
+                    intervals.setdefault(server, []).append([round(a), round(ts)])
+                up_since[server] = None
+        for server, a in up_since.items():
+            if a is not None:
+                intervals.setdefault(server, []).append([round(a), round(min(end, now))])
+        items = []
+        for ts, kind, status, server, service, client, ua, source, reason, wait in marks:
+            items.append({"ts": round(ts), "kind": kind, "status": status or "", "server": server or "",
+                          "service": service or "", "client": client or "", "app": ua_family(ua or "") if ua else "",
+                          "source": source or "", "reason": reason or "", "seconds": wait})
+        return {"day": day, "start": start, "end": end, "intervals": intervals, "events": items}
+
+    def trends(self, months: int = 12, now: float | None = None) -> dict:
+        """Per server and month: average boot time, wakes and timeout rate (daily rollups + raw)."""
+        self.rollup(now)
+        now = now or time.time()
+        lt = time.localtime(now)
+        labels = []
+        for i in range(months - 1, -1, -1):
+            y, m = lt.tm_year, lt.tm_mon - i
+            while m <= 0:
+                y, m = y - 1, m + 12
+            labels.append(f"{y:04d}-{m:02d}")
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT substr(day, 1, 7) mon, server, SUM(wakes_ok), SUM(wakes_timeout), SUM(boot_sum), SUM(boot_n) "
+                "FROM daily WHERE server != '' AND day >= ? GROUP BY mon, server", (labels[0] + "-01",)).fetchall()
+        idx = {m: i for i, m in enumerate(labels)}
+        out: dict[str, dict] = {}
+        for mon, server, ok, to, bsum, bn in rows:
+            i = idx.get(mon)
+            if i is None:
+                continue
+            s = out.setdefault(server, {"boot_avg": [None] * months, "wakes": [0] * months,
+                                        "timeout_rate": [None] * months})
+            s["boot_avg"][i] = round(bsum / bn, 1) if bn else None
+            s["wakes"][i] = (ok or 0) + (to or 0)
+            s["timeout_rate"][i] = round(100 * (to or 0) / ((ok or 0) + (to or 0)), 1) if (ok or to) else None
+        return {"months": labels, "servers": out}
 
     # -- config versions ------------------------------------------------------------------ #
     def save_config_version(self, text: str, source: str) -> None:

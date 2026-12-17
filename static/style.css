@@ -188,3 +188,23 @@ a.button-like { text-decoration: none; }
 .busy-fields input:not([type=checkbox]) { width: 100%; }
 details.pr4 { margin: 12px 0 4px; }
 details.pr4 > summary { font-weight: 600; cursor: pointer; }
+
+/* ---- PR5: timeline, diagnose, live ---- */
+.chart.timeline .lane { fill: color-mix(in srgb, var(--muted) 8%, transparent); }
+.chart.timeline .bar { opacity: .85; }
+.chart.timeline .mark { stroke: var(--panel); stroke-width: 1.5; }
+.chart.timeline .mark.wake { fill: var(--ok); }
+.chart.timeline .mark.wake.timeout { fill: var(--bad); }
+.chart.timeline .mark.sleep { fill: var(--muted); }
+.chart.timeline .mark.warning { fill: var(--warn); }
+.timeline-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.timeline-bar input[type=date] { width: auto; }
+.diag { display: grid; grid-template-columns: 22px minmax(140px, 220px) 1fr; gap: 6px 10px; font-size: 13px; align-items: baseline; }
+.diag .area { grid-column: 1 / -1; margin-top: 10px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.diag .st { font-weight: 700; text-align: center; }
+.diag .st.ok { color: var(--ok); } .diag .st.warn { color: var(--warn); } .diag .st.error { color: var(--bad); }
+.diag .d { color: var(--muted); word-break: break-word; }
+.live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-left: 6px; vertical-align: middle; }
+.live.on { background: var(--ok); }
+.dot.offline { background: var(--muted); }
+.chart.timeline .lane-name { font-size: 12px; fill: var(--text); }

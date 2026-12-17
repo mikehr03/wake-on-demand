@@ -65,6 +65,10 @@ servers:
     # wake_relay:                   # server in another VLAN: a second instance sends the packet
     #   url: http://10.0.30.5:8080
     #   token: "WAKE_API_TOKEN of the relay"
+    # power_cycle:                  # (1.4) last resort after a wake timeout: plug off/on, wake again
+    #   entity_id: switch.big_plug  # needs "Restore on AC power loss" in the BIOS
+    #   off_seconds: 15
+    #   max_per_day: 1
 
     services:                      # service keys must be unique across all servers
       jellyfin:
@@ -97,6 +101,8 @@ forward_auth:
   ignore_wake_user_agents: []
   # Browsers get a self-reloading "waking up…" page instead of a long blank load.
   waiting_page: true
+  # (1.4) A client (IP + User-Agent) may wake the servers at most this often in 24 h; 0 = no limit.
+  # wake_limit_per_day: 10
 
 # Optional: names for the reverse proxies that call wake-on-demand (shown in the history).
 # proxies:
@@ -118,11 +124,21 @@ forward_auth:
 # Optional: notification events added in 1.2 (defaults in brackets):
 #   on_sleep (false), on_sleep_failed (true), on_awake_long (true)
 # and in 1.3: on_slow_boot (true), on_report (false)
+# and in 1.4: on_power_cycle (true), on_ups (true)
 
 # Optional (1.3): energy price for costs and savings (needs power_sensor on a server).
 # energy:
 #   price_per_kwh: 0.32
 #   currency: "€"
+#   price_sensor: sensor.tibber_price   # (1.4) dynamic tariff from HA; ct/kWh is converted
+
+# Optional (1.4): UPS protection through Home Assistant. On battery: no wakes, and after
+# the delay the servers are put to sleep.
+# ups:
+#   entity_id: sensor.ups_status        # or binary_sensor.ups_on_battery with state "on"
+#   state: OB                           # NUT: OB (also matches "OB DISCHRG")
+#   delay_minutes: 2
+#   servers: [big]                      # empty = every server with a sleep method
 
 # Optional (1.3): weekly / monthly summary to the notification targets (on_report: true).
 # reports:

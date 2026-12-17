@@ -1,11 +1,13 @@
 FROM python:3.12-slim
+ARG VERSION=dev
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     WAKE_CONFIG=/config/config.yaml \
     WAKE_DATA_DIR=/data \
     PORT=8080 \
-    DASHBOARD_PORT=8081
+    DASHBOARD_PORT=8081 \
+    WAKE_VERSION=${VERSION}
 
 WORKDIR /app
 COPY requirements.txt .
