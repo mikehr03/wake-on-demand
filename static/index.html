@@ -57,6 +57,7 @@
         <div id="notices" data-dyn></div>
         <div id="stats" data-dyn class="stats"></div>
         <div id="servers" data-dyn class="servers"></div>
+        <div id="jobs" data-dyn></div>
         <div class="admin-only">
           <h2>Top wake triggers <span class="muted">(last 7 days)</span></h2>
           <p class="muted small">Requests that woke a server. Background polling from apps shows up here – ignore it with one click.</p>
@@ -92,6 +93,12 @@
           </div>
         </div>
         <div id="energyTiles" data-dyn class="stats"></div>
+        <div class="card admin-only" id="ledgerCard">
+          <h3>Wake ledger</h3>
+          <p class="muted small">Every wake with what it cost until the server slept again, and whether anybody used it. A false wake: woken by a request, but afterwards at most a few real requests (or only the same path again) – usually an app checking in the background.</p>
+          <div id="ledgerWeeks" data-dyn></div>
+          <details><summary class="small">Last wakes</summary><div id="ledgerWakes" data-dyn></div></details>
+        </div>
         <div id="charts" data-dyn class="charts"></div>
         <div class="card admin-only">
           <h3>Export</h3>
@@ -134,6 +141,7 @@
             <option value="power">Power on/off</option>
             <option value="warning">Warnings</option>
             <option value="audit">Audit log (who did what)</option>
+            <option value="job">Jobs</option>
           </select>
           <select id="histService"><option value="">All services</option></select>
           <button id="histRefresh" class="ghost">Refresh</button>
@@ -178,6 +186,7 @@
             </div>
             <div class="grid4">
               <label>Max. wakes per client and day<input id="wakeLimit" type="number" min="0" step="1" placeholder="0 = no limit"></label>
+              <label>False wake: at most … requests after the wake<input id="falseWakeRequests" type="number" min="0" step="1" placeholder="3, 0 = off"></label>
             </div>
             <p class="muted small">A client is an IP address plus User-Agent. When one wakes the servers more often than this in 24 hours, further wakes from it are suppressed and the overview suggests an ignore rule.</p>
             <label class="check top"><input type="checkbox" id="waitingPage"> Show a waiting page to browsers while a server wakes</label>
@@ -216,6 +225,8 @@
               <label class="check"><input type="checkbox" data-n="on_report"> Weekly / monthly report</label>
               <label class="check"><input type="checkbox" data-n="on_power_cycle"> Power cycled via smart plug</label>
               <label class="check"><input type="checkbox" data-n="on_ups"> UPS on battery</label>
+              <label class="check"><input type="checkbox" data-n="on_job_done"> Job finished</label>
+              <label class="check"><input type="checkbox" data-n="on_job_failed"> Job failed</label>
               <label class="inline">Language
                 <select id="notifyLang"><option value="en">English</option><option value="de">Deutsch</option></select>
               </label>
@@ -316,6 +327,28 @@
               <label>Keep for (days)<input id="histDays" type="number" min="0" step="1" placeholder="90"></label>
               <label>Maximum size (MB)<input id="histSize" type="number" min="0" step="1" placeholder="0"></label>
             </div>
+          </div>
+
+          <div class="card">
+            <h3>Jobs</h3>
+            <p class="muted small">A fixed list of steps for one server, e.g. the night import: wake, check the mount, let SABnzbd post-process, wait until SABnzbd, Sonarr and Radarr are idle, sleep. Run from the overview, Home Assistant, the API or on a schedule. While a job runs, auto-sleep leaves the server alone.</p>
+            <p class="muted small">Steps: wake, sleep, command (SSH, exit 0 = ok), http, sabnzbd (resume_pp, pause_pp, resume, pause), homeassistant, wait, wait_idle. A step with optional: true may fail without stopping the job.</p>
+            <textarea id="jobsYaml" rows="14" spellcheck="false" class="mono" placeholder="import:
+  name: Night import
+  server: big
+  schedule: daily 03:00
+  steps:
+    - wake
+    - command: mountpoint -q /mnt/media
+    - sabnzbd: {url: http://192.168.1.20:8080, api_key: KEY, action: resume_pp}
+    - wait_idle:
+        checks:
+          - {type: sabnzbd, url: http://192.168.1.20:8080, api_key: KEY}
+          - {type: sonarr, url: http://192.168.1.50:8989, api_key: KEY}
+        timeout_minutes: 240
+    - sabnzbd: {url: http://192.168.1.20:8080, api_key: KEY, action: pause_pp}
+    - sleep"></textarea>
+            <p class="muted small">YAML, as under jobs: in config.yaml. Keys shown as ******** stay as they are.</p>
           </div>
 
           <div class="card">

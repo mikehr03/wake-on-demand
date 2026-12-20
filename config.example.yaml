@@ -61,6 +61,9 @@ servers:
     #   - type: sonarr              # downloads in the queue / being imported (also: radarr)
     #     url: http://192.168.1.50:8989
     #     api_key: "..."
+    #   - type: sabnzbd             # downloading or post-processing (unpack, repair, move)
+    #     url: http://192.168.1.20:8080
+    #     api_key: "..."
     # power_sensor: sensor.media_power   # HA power sensor (W/kW): energy, costs, savings
     # awake_above_watts: 25         # also counts as awake above this (e.g. while booting)
     # calendar:                     # HA calendar: wake before events, keep awake until they end
@@ -113,6 +116,9 @@ forward_auth:
   # waiting_page_logo: https://example.com/logo.png
   # A client (IP + User-Agent) may wake the servers at most this often in 24 h; 0 = no limit.
   # wake_limit_per_day: 10
+  # A wake counts as a false wake when at most this many real requests follow it
+  # (or only the same path again). The overview then suggests an ignore rule. 0 = off.
+  # false_wake_requests: 3
   # Default exceptions to quiet hours for every server without its own quiet_hours_except.
   # quiet_hours_except:
   #   proxies: ["Internal Zoraxy"]
@@ -215,6 +221,29 @@ forward_auth:
 
 # Optional: show a hint on the overview when a new release is on GitHub (twice a day).
 # update_check: true
+
+# Optional: jobs – fixed steps for one server, run from the overview, Home Assistant,
+# POST /v1/job/<job>/run or on a schedule. While a job runs, auto-sleep waits.
+# Steps: wake, sleep, command (SSH via sleep: ssh, exit 0 = ok), http, sabnzbd
+# (resume_pp | pause_pp | resume | pause), homeassistant, wait (seconds), wait_idle
+# (busy checks, default: the server's busy_checks). optional: true lets a step fail.
+# jobs:
+#   import:
+#     name: Night import
+#     server: big
+#     schedule: "daily 03:00"
+#     on_error: sleep                 # stay (default) or put the server back to sleep
+#     steps:
+#       - wake
+#       - command: "mountpoint -q /mnt/media"
+#       - sabnzbd: {url: http://192.168.1.20:8080, api_key: "…", action: resume_pp}
+#       - wait_idle:
+#           checks:
+#             - {type: sabnzbd, url: http://192.168.1.20:8080, api_key: "…"}
+#             - {type: sonarr, url: http://192.168.1.50:8989, api_key: "…"}
+#           timeout_minutes: 240
+#       - sabnzbd: {url: http://192.168.1.20:8080, api_key: "…", action: pause_pp}
+#       - sleep
 
 # Optional: protects /check/<service> and /status.
 # Can also be set via the WAKE_API_TOKEN environment variable (preferred).

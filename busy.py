@@ -15,6 +15,10 @@ the server itself just before it would be put to sleep::
       - type: sonarr                # downloads in the queue or being imported (also: radarr)
         url: http://192.168.1.50:8989
         api_key: "..."              # Settings → General → API Key
+      - type: sabnzbd               # downloads running or post-processing (unpack, repair, move)
+        url: http://192.168.1.20:8080
+        api_key: "..."              # Config → General → API Key
+        queued: true                # finished downloads waiting for post-processing count too
 
 A check that fails (timeout, wrong key) counts as busy – better awake than
 asleep in the middle of something.
@@ -25,6 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -32,10 +37,12 @@ from typing import Any
 import power
 
 LOG = logging.getLogger("wake-on-demand")
-TYPES = ("jellyfin", "command", "homeassistant", "sonarr", "radarr")
+TYPES = ("jellyfin", "command", "homeassistant", "sonarr", "radarr", "sabnzbd")
 ARR = ("sonarr", "radarr")
 # Queue items in these states still need the server (download running, waiting for import, importing).
 ARR_BUSY = ("downloading", "importpending", "importing", "importblocked")
+# SABnzbd history states of a download that is still being post-processed.
+SAB_ACTIVE = ("queued", "quickcheck", "verifying", "repairing", "fetching", "extracting", "moving", "running")
 
 
 @dataclass(frozen=True)
@@ -47,6 +54,7 @@ class BusyCheck:
     entity_id: str = ""
     state: str = "on"
     include_paused: bool = True
+    queued: bool = True          # sabnzbd: downloads waiting for post-processing count as busy
 
 
 def parse_busy(raw: Any, where: str) -> tuple[BusyCheck, ...]:
@@ -62,11 +70,12 @@ def parse_busy(raw: Any, where: str) -> tuple[BusyCheck, ...]:
         kind = str(c.get("type") or "").strip().lower()
         if kind not in TYPES:
             raise power.PowerError(f"{w}.type must be one of {', '.join(TYPES)}")
-        if kind in ARR:
+        if kind in ARR or kind == "sabnzbd":
             url = str(c.get("url") or "").strip().rstrip("/")
             if not url.startswith(("http://", "https://")) or not c.get("api_key"):
-                raise power.PowerError(f"{w}: {kind.capitalize()} needs url (http://…) and api_key")
-            out.append(BusyCheck(kind, url=url, api_key=str(c["api_key"])))
+                label = "SABnzbd" if kind == "sabnzbd" else kind.capitalize()
+                raise power.PowerError(f"{w}: {label} needs url (http://…) and api_key")
+            out.append(BusyCheck(kind, url=url, api_key=str(c["api_key"]), queued=bool(c.get("queued", True))))
         elif kind == "jellyfin":
             url = str(c.get("url") or "").strip().rstrip("/")
             if not url.startswith(("http://", "https://")) or not c.get("api_key"):
@@ -111,11 +120,36 @@ def _arr(c: BusyCheck) -> str | None:
     return f"{c.type.capitalize()}: {title[:60]} ({state})" + (f" (+{len(active) - 1})" if len(active) > 1 else "")
 
 
+def sab_api(url: str, api_key: str, mode: str, **params: str) -> Any:
+    query = urllib.parse.urlencode({"mode": mode, "output": "json", "apikey": api_key, **params})
+    with urllib.request.urlopen(f"{url}/api?{query}", timeout=8) as resp:  # noqa: S310 - user-configured URL
+        return json.loads(resp.read(5_000_000) or b"{}")
+
+
+def _sab(c: BusyCheck) -> str | None:
+    queue = (sab_api(c.url, c.api_key, "queue", limit="20") or {}).get("queue") or {}
+    slots = [s for s in queue.get("slots") or [] if str(s.get("status") or "").lower() not in ("paused",)]
+    if slots and not queue.get("paused"):
+        first = slots[0]
+        return f"SABnzbd: {str(first.get('filename') or '?')[:60]} ({first.get('percentage', '?')} %)" + (
+            f" (+{len(slots) - 1})" if len(slots) > 1 else "")
+    hist = (sab_api(c.url, c.api_key, "history", limit="20") or {}).get("history") or {}
+    states = SAB_ACTIVE if c.queued else SAB_ACTIVE[1:]
+    active = [s for s in hist.get("slots") or [] if str(s.get("status") or "").lower() in states]
+    if active:
+        first = active[0]
+        return f"SABnzbd: {str(first.get('name') or '?')[:60]} ({str(first.get('status')).lower()})" + (
+            f" (+{len(active) - 1})" if len(active) > 1 else "")
+    return None
+
+
 def run_check(c: BusyCheck, server: Any, ha: power.HAConfig) -> str | None:
     """A short reason if the server is busy, else None. Errors count as busy."""
     try:
         if c.type in ARR:
             return _arr(c)
+        if c.type == "sabnzbd":
+            return _sab(c)
         if c.type == "jellyfin":
             sessions = _jellyfin(c, "/Sessions?activeWithinSeconds=900") or []
             playing = [s for s in sessions if s.get("NowPlayingItem")

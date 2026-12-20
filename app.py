@@ -31,6 +31,8 @@ from typing import Any, Callable
 import yaml
 from flask import Flask, Response, jsonify, request
 
+import jobs as jobs_mod
+import ledger as ledger_mod
 import peer
 import power
 import timeplan
@@ -261,6 +263,9 @@ class Config:
     waiting_text: str = ""
     waiting_logo: str = ""
     group_servers: dict[str, tuple[str, ...]] = field(default_factory=dict)   # SSO group -> servers it may use
+    # wake ledger and jobs
+    false_wake_requests: int = 3          # a wake with at most this many real requests afterwards is a false wake
+    jobs: dict = field(default_factory=dict)   # jobs.Job by key
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
@@ -440,6 +445,18 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         primary = peer.parse_primary(raw.get("primary"))
     except (tokens.TokenError, peer.PeerError) as err:
         raise ConfigError(str(err)) from None
+    try:
+        false_wake_requests = int(fwd.get("false_wake_requests", 3))
+        if false_wake_requests < 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ConfigError("forward_auth.false_wake_requests must be a whole number (0 = off)") from None
+    try:
+        job_map = jobs_mod.parse_jobs(raw.get("jobs"), servers)
+    except jobs_mod.JobError as err:
+        raise ConfigError(str(err)) from None
+    if any(st.type == "homeassistant" for j in job_map.values() for st in j.steps) and not ha.enabled:
+        raise ConfigError("A job step uses Home Assistant – set homeassistant.url and token")
     group_servers = _parse_group_servers((raw.get("dashboard") or {}).get("group_servers"), servers)
     logo = str(fwd.get("waiting_page_logo") or "").strip()
     if logo and not logo.startswith(("https://", "http://", "/", "data:image/")):
@@ -499,6 +516,8 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         waiting_text=str(fwd.get("waiting_page_text") or "").strip()[:500],
         waiting_logo=logo,
         group_servers=group_servers,
+        false_wake_requests=false_wake_requests,
+        jobs=job_map,
     )
 
 
@@ -904,6 +923,8 @@ class State:
         self.wakers: dict[str, Waker] = {}
         self.peer = peer.PeerClient()             # used when this instance follows a primary
         self.peer_typical: dict[str, float] = {}  # boot time the primary reported
+        self.ledger = ledger_mod.Ledger(self.events)   # what each wake cost, false wakes
+        self.jobs = jobs_mod.JobRunner(self)
         self.apply(cfg)
 
     def apply(self, cfg: Config) -> None:
@@ -922,6 +943,7 @@ class State:
             self.cfg = cfg
         self.events.set_retention(cfg.history)
         self.events.fixed_price = cfg.price_per_kwh
+        self.ledger.threshold = cfg.false_wake_requests
 
     def snapshot(self) -> tuple[Config, dict[str, Waker]]:
         with self._lock:
@@ -957,6 +979,7 @@ class State:
     def begin_wake(self, svc: Service, **trigger: Any) -> int:
         """Called once per wake that actually sent packets."""
         event_id = self.events.start_wake(svc, **trigger)
+        self.ledger.begin(svc.server, event_id, source=trigger.get("source", "request"), path=trigger.get("path", ""))
         server = self.cfg.servers.get(svc.server)
         self.sleeping_since.pop(svc.server, None)
         what = trigger.get("source", "request")
@@ -1411,6 +1434,7 @@ def create_app(
         if waker.is_reachable(svc):
             if not reason:  # background polling does not keep a server awake
                 state.note_activity(svc.server)
+                state.ledger.request(svc.server, uri)
                 if cfg.primary:
                     state.peer.activity(cfg.primary, svc.server)
             return _reply(200, svc, status="authorized")
@@ -1594,6 +1618,7 @@ def create_app(
         for key in (request.get_json(silent=True) or {}).get("servers") or []:
             if str(key).lower() in state.cfg.servers:
                 state.note_activity(str(key).lower())
+                state.ledger.request(str(key).lower(), "(follower)")
         return _reply(200, status="ok")
 
     @app.get("/peer/status")
@@ -1629,6 +1654,9 @@ def create_app(
             "energy_today_kwh": info.get("energy_today_kwh"), "cost_today": info.get("cost_today"),
             "kept_awake_by": (info.get("holds") or [{}])[0].get("reason") if info.get("holds") else None,
             "busy_reason": info.get("busy_reason"), "services": services,
+            "last_wake_wh": (last or {}).get("wh"), "last_wake_cost": (last or {}).get("cost"),
+            "last_wake_verdict": (last or {}).get("verdict") or None,
+            "jobs_running": state.jobs.running_on(key),
         }
 
     @app.get("/v1/state")
@@ -1642,7 +1670,12 @@ def create_app(
                       on_battery=state.on_battery if cfg.ups else None,
                       someone_home=automation.home if cfg.presence else None,
                       price_per_kwh=automation.price if cfg.price_sensor else (cfg.price_per_kwh or None),
-                      currency=cfg.currency, follows_primary=bool(cfg.primary))
+                      currency=cfg.currency, follows_primary=bool(cfg.primary),
+                      jobs={k: {**{f: v[f] for f in ("name", "server", "steps", "next_run", "running")},
+                                "last": {f: (v["last"] or {}).get(f) for f in
+                                         ("status", "started", "finished", "step", "steps", "current", "message")}
+                                if v["last"] else None}
+                            for k, v in state.jobs.info().items()})
 
     @app.post("/v1/server/<key>/<action>")
     def v1_action(key: str, action: str):
@@ -1687,6 +1720,28 @@ def create_app(
                 automation.mqtt.publish_server(server.key)
             state._emit("switch", server.key, flag=flag, enabled=bool(body.get("enabled")))
             return _reply(200, status="ok")
+        return _reply(404, status="error", error="Unknown action")
+
+    @app.post("/v1/job/<key>/<action>")
+    def v1_job(key: str, action: str):
+        if not allowed("control"):
+            return _reply(401, status="unauthorized")
+        key = key.lower()
+        if key not in state.cfg.jobs:
+            return _reply(404, status="error", error="Unknown job")
+        if state.cfg.primary:
+            return _reply(409, status="error", error="Jobs run on the leading instance")
+        if action == "run":
+            ok, msg = state.jobs.start(key, "api")
+            if not ok:
+                return _reply(409, status="error", error=msg)
+            state.audit(token_user(), "job", state.cfg.jobs[key].server, key)
+            return _reply(202, status="running")
+        if action == "cancel":
+            if not state.jobs.cancel(key):
+                return _reply(409, status="error", error="Job is not running")
+            state.audit(token_user(), "job_cancel", state.cfg.jobs[key].server, key)
+            return _reply(200, status="cancelling")
         return _reply(404, status="error", error="Unknown action")
 
     @app.post("/hook/wake/<key>")

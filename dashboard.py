@@ -185,6 +185,10 @@ def config_for_editing(raw: dict) -> dict:
     data["reports"] = {"weekly": bool(rep.get("weekly")), "monthly": bool(rep.get("monthly")),
                        "time": str(rep.get("time") or "08:00"), "weekday": str(rep.get("weekday") or "mon")}
     data["boot_warning"] = {"factor": (data.get("boot_warning") or {}).get("factor", 0)}
+    fwd.setdefault("false_wake_requests", 3)
+    jobs_raw = data.pop("jobs", None)
+    data["jobs_yaml"] = mask_token(yaml.safe_dump(jobs_raw, sort_keys=False, allow_unicode=True,
+                                                  default_flow_style=False)) if jobs_raw else ""
     return data
 
 
@@ -195,6 +199,21 @@ def _restore_secrets(data: dict, previous: dict) -> dict:
         sec = data.get(section)
         if isinstance(sec, dict) and sec.get(key) == MASK:
             sec[key] = (previous.get(section) or {}).get(key, "")
+    if "jobs_yaml" in data:
+        text = str(data.pop("jobs_yaml") or "")
+        old_text = yaml.safe_dump(previous.get("jobs"), sort_keys=False, allow_unicode=True) \
+            if previous and previous.get("jobs") else ""
+        try:
+            if MASK in text:
+                text = unmask_secrets(text, old_text)
+            jobs_raw = yaml.safe_load(text) if text.strip() else None
+        except (ValueError, yaml.YAMLError) as e:
+            raise core.ConfigError(f"Jobs: {e}") from None
+        if jobs_raw is not None and not isinstance(jobs_raw, dict):
+            raise core.ConfigError("Jobs: expected a mapping like 'import: {server: big, steps: [...]}'")
+        data["jobs"] = jobs_raw or {}
+    elif "jobs" not in data and previous and previous.get("jobs"):
+        data["jobs"] = previous["jobs"]
     old_servers = core.to_canonical(previous).get("servers") or {} if previous else {}
     for skey, server in (data.get("servers") or {}).items():
         if not isinstance(server, dict):
@@ -270,10 +289,12 @@ def _clean_server(s: dict) -> dict:
         if isinstance(c, dict) and c.get("type"):
             keep = {"jellyfin": ("url", "api_key", "include_paused"), "command": ("command",),
                     "homeassistant": ("entity_id", "state"), "sonarr": ("url", "api_key"),
-                    "radarr": ("url", "api_key")}.get(c["type"], ())
+                    "radarr": ("url", "api_key"), "sabnzbd": ("url", "api_key", "queued")}.get(c["type"], ())
             item = {"type": c["type"], **{k: c[k] for k in keep if c.get(k) not in (None, "")}}
             if item.get("include_paused") is True:
                 item.pop("include_paused")
+            if item.get("queued") is True:
+                item.pop("queued")
             checks.append(item)
     if checks:
         server["busy_checks"] = checks
@@ -316,6 +337,8 @@ def _clean_for_file(data: dict) -> dict:
     qe = _quiet_except_for_file(fwd.get("quiet_hours_except"))
     if qe:
         out["forward_auth"]["quiet_hours_except"] = qe
+    if fwd.get("false_wake_requests") not in (None, "") and int(float(fwd["false_wake_requests"])) != 3:
+        out["forward_auth"]["false_wake_requests"] = int(float(fwd["false_wake_requests"]))
     if int(float(fwd.get("wake_limit_per_day") or 0)) > 0:
         out["forward_auth"]["wake_limit_per_day"] = int(float(fwd["wake_limit_per_day"]))
     for k in ("waiting_page_title", "waiting_page_text", "waiting_page_logo"):
@@ -333,6 +356,8 @@ def _clean_for_file(data: dict) -> dict:
         out["dashboard"] = {"group_servers": groups}
     if data.get("api_tokens"):
         out["api_tokens"] = data["api_tokens"]
+    if data.get("jobs"):
+        out["jobs"] = data["jobs"]
     proxies = {str(k).strip(): str(v).strip() for k, v in (data.get("proxies") or {}).items() if str(k).strip()}
     if proxies:
         out["proxies"] = proxies
@@ -560,7 +585,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                   "export_events", "export_daily", "report_now", "set_switch", "diagnose", "test_sleep",
                   "backup", "restore", "list_tokens", "create_token", "delete_token", "list_passkeys",
                   "passkey_register_options", "passkey_register", "delete_passkey", "add_note", "delete_note",
-                  "apply_suggestion", "dismiss_suggestion", "check_update"}
+                  "apply_suggestion", "dismiss_suggestion", "check_update", "get_ledger", "dismiss_false_wake"}
     streams = {"n": 0}
     streams_lock = threading.Lock()
     MAX_STREAMS = 8
@@ -741,6 +766,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                        update=updates.info(events, cfg.update_check) if role() == "admin" else None,
                        primary=state.peer.info(cfg.primary),
                        suggestions=suggestions() if role() == "admin" else [],
+                       false_wakes=false_wakes() if role() == "admin" else [],
+                       jobs=jobs_for_user(),
                        mqtt={"enabled": bool(cfg.mqtt and cfg.mqtt.enabled),
                              "connected": bool(mq and mq.connected)})
 
@@ -916,7 +943,10 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             return err(409, "The config file is read-only. Mount it writable (without :ro) "
                             "to edit it here.")
         previous = _read_raw()
-        data = _restore_secrets(data, previous)
+        try:
+            data = _restore_secrets(data, previous)
+        except core.ConfigError as e:
+            return err(400, str(e))
         if "api_tokens" not in data and previous.get("api_tokens"):
             data["api_tokens"] = previous["api_tokens"]
         try:
@@ -1575,6 +1605,118 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             dismissed = []
         dismissed.append(f"{str(body.get('server') or '').lower()}|{str(body.get('point') or '').strip()}")
         events.kv_set("suggest:dismissed", json.dumps(dismissed[-200:]))
+        return jsonify(ok=True)
+
+    # -- wake ledger: cost per wake and false wakes ------------------------------------------- #
+    def false_wakes(days: int = 30) -> list[dict]:
+        """Ignore rules that would have avoided most false wakes of the last 30 days."""
+        cfg = state.cfg
+        if cfg.primary or not cfg.false_wake_requests:
+            return []
+        try:
+            dismissed = set(json.loads(events.kv_get("falsewake:dismissed", "[]") or "[]"))
+        except ValueError:
+            dismissed = set()
+        rows = [r for r in events.ledger(days, limit=5000) if r["source"] == "request" and r["verdict"]]
+        groups: dict[tuple[str, str], dict] = {}
+        for r in rows:
+            path = (r["path"] or "").split("?", 1)[0].lower()
+            ua = (r["user_agent"] or "").strip()
+            token = ua.split(" ", 1)[0].split("/", 1)[0].lower() if ua else ""
+            if path not in ("", "/"):
+                key = ("path", path)
+            elif len(token) >= 4 and token not in ("mozilla", "dalvik"):
+                key = ("user_agent", token)
+            else:
+                continue
+            g = groups.setdefault(key, {"type": key[0], "value": key[1], "false": 0, "total": 0, "wh": 0.0,
+                                        "cost": 0.0, "measured": False, "apps": {}, "servers": set(), "last": 0})
+            g["total"] += 1
+            if r["verdict"] == "false":
+                g["false"] += 1
+                g["servers"].add(r["server"])
+                g["last"] = max(g["last"], r["ts"])
+                if r["wh"] is not None:
+                    g["measured"] = True
+                    g["wh"] += r["wh"]
+                    g["cost"] += r["cost"] or 0
+                if r["app"]:
+                    g["apps"][r["app"]] = g["apps"].get(r["app"], 0) + 1
+        out = []
+        for g in groups.values():
+            if g["false"] < 2 or g["false"] / g["total"] < 0.6:
+                continue
+            if f"{g['type']}|{g['value']}" in dismissed:
+                continue
+            probe_path, probe_ua = (g["value"], "") if g["type"] == "path" else ("/", g["value"])
+            if core.ignore_reason(cfg, probe_path, probe_ua):
+                continue   # already ignored (older rows)
+            out.append({"type": g["type"], "value": g["value"], "false": g["false"], "total": g["total"],
+                        "kwh": round(g["wh"] / 1000, 2) if g["measured"] else None,
+                        "cost": round(g["cost"], 2) if g["measured"] else None,
+                        "app": max(g["apps"], key=g["apps"].get) if g["apps"] else "",
+                        "servers": sorted(cfg.servers[k].name if k in cfg.servers else k for k in g["servers"]),
+                        "last": g["last"]})
+        return sorted(out, key=lambda x: -x["false"])[:5]
+
+    @bp.get("/api/ledger")
+    def get_ledger():
+        days = max(1, min(request.args.get("days", 28, type=int), 366))
+        rows = events.ledger(days, limit=300)
+        for r in rows:
+            live = state.ledger.live(r["server"])
+            r["open"] = bool(live and live["event_id"] == r["id"])
+        names = {k: s.name for k, s in state.cfg.servers.items()}
+        weeks = [{**w, "name": names.get(w["server"], w["server"])} for w in events.ledger_weeks(max(1, days // 7))]
+        return jsonify(ok=True, wakes=rows, weeks=weeks, false_wakes=false_wakes(),
+                       threshold=state.cfg.false_wake_requests, currency=state.cfg.currency)
+
+    @bp.post("/api/false-wakes/dismiss")
+    def dismiss_false_wake():
+        body = request.get_json(silent=True) or {}
+        try:
+            dismissed = json.loads(events.kv_get("falsewake:dismissed", "[]") or "[]")
+        except ValueError:
+            dismissed = []
+        dismissed.append(f"{str(body.get('type') or '')}|{str(body.get('value') or '').strip().lower()}")
+        events.kv_set("falsewake:dismissed", json.dumps(dismissed[-200:]))
+        return jsonify(ok=True)
+
+    # -- jobs ------------------------------------------------------------------------------------ #
+    def jobs_for_user() -> list[dict]:
+        return [{"key": k, **v} for k, v in state.jobs.info().items() if may_use(v["server"])]
+
+    @bp.get("/api/jobs")
+    def list_jobs():
+        return jsonify(ok=True, jobs=jobs_for_user(), follower=bool(state.cfg.primary))
+
+    def _job_or_error(key: str):
+        job = state.cfg.jobs.get(key.lower())
+        if not job or not may_use(job.server):
+            return None, err(404, "Unknown job")
+        if state.cfg.primary:
+            return None, err(409, "Jobs run on the leading instance")
+        return job, None
+
+    @bp.post("/api/jobs/<key>/run")
+    def run_job(key: str):
+        job, e = _job_or_error(key)
+        if e:
+            return e
+        ok, msg = state.jobs.start(job.key, "dashboard")
+        if not ok:
+            return err(409, msg)
+        audit("job", job.server, job.key)
+        return jsonify(ok=True)
+
+    @bp.post("/api/jobs/<key>/cancel")
+    def cancel_job(key: str):
+        job, e = _job_or_error(key)
+        if e:
+            return e
+        if not state.jobs.cancel(job.key):
+            return err(409, "Job is not running")
+        audit("job_cancel", job.server, job.key)
         return jsonify(ok=True)
 
     @bp.post("/api/update/check")

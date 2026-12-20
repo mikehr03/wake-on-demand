@@ -111,19 +111,26 @@ class Automation:
         for key, server in cfg.servers.items():
             if server.power_sensor:
                 up[key] = self._sample_energy(key, server, up.get(key, False), now)
+        if not follower:
+            state.jobs.maybe_scheduled(since, now)
         for key, server in cfg.servers.items():
             is_up = up.get(key, False)
             self._track_power(key, is_up, now)
             if follower:
                 self.holds[key] = []
+                state.ledger.tick(key, is_up, False, now)
                 continue
             self._scheduled_wake(key, server, since, now)
             holds: list[dict] = []
             self._calendar(key, server, is_up, now, holds)
             self._backup_window(key, server, is_up, now, holds)
+            for job in state.jobs.running_on(key):
+                holds.append({"type": "job", "reason": f"job {cfg.jobs[job].name}"})
             self.holds[key] = holds
+            state.ledger.tick(key, is_up, bool(holds) or state.keep_awake_left(key) > 0, now)
             self._auto_sleep(key, server, is_up, up, now)
             self._awake_warning(key, server, is_up, now)
+        state.ledger.forget(set(cfg.servers))
         for gone in set(self.up) - set(cfg.servers):
             self.up.pop(gone, None)
             self.awake_since.pop(gone, None)
@@ -249,8 +256,10 @@ class Automation:
         last = self._energy_ts.get(key)
         self._energy_ts[key] = now
         if last is not None and now > last:
-            self.state.events.add_energy(key, watts, min(now - last, ENERGY_MAX_GAP), awake, now,
-                                         price=self.price if self.state.cfg.price_sensor else None)
+            secs = min(now - last, ENERGY_MAX_GAP)
+            price = self.price if self.state.cfg.price_sensor else None
+            self.state.events.add_energy(key, watts, secs, awake, now, price=price)
+            self.state.ledger.energy(key, watts * secs / 3600, price)
         return awake
 
     # -- dynamic price (Tibber, aWATTar, Nordpool … in Home Assistant) ----------- #
@@ -496,9 +505,11 @@ class Automation:
 
 
 REPORT_EN = {"wakes": "wakes", "timeouts": "timeouts", "awake": "awake", "energy": "Energy", "saved": "saved",
-             "top": "Most wakes", "week": "week", "month": "month"}
+             "top": "Most wakes", "week": "week", "month": "month",
+             "false": "False wakes (nobody used the server)"}
 REPORT_DE = {"wakes": "Weckungen", "timeouts": "Timeouts", "awake": "wach", "energy": "Strom", "saved": "gespart",
-             "top": "Weckt am meisten", "week": "Woche", "month": "Monat"}
+             "top": "Weckt am meisten", "week": "Woche", "month": "Monat",
+             "false": "Fehlwecker (danach nicht genutzt)"}
 
 
 def window_end(windows: tuple, now: float) -> float | None:
@@ -544,12 +555,19 @@ def build_report(state: "State", period: str, days: int, now: float | None = Non
         lines.append(f"{t['energy']} {totals['kwh']:.2f} kWh = {totals['cost']:.2f} {cfg.currency}"
                      + (f", {t['saved']} ≈ {totals['saved_cost']:.2f} {cfg.currency}"
                         if totals["saved_kwh"] > 0 else ""))
+    start = time.mktime(time.strptime(data["days"][0], "%Y-%m-%d"))
+    end = time.mktime(time.strptime(data["days"][n], "%Y-%m-%d")) if n else start
+    false = [r for r in state.events.ledger(days + 2, now, limit=100000)
+             if r["verdict"] == "false" and start <= r["ts"] < end]
+    if false:
+        wh = sum(r["wh"] or 0 for r in false)
+        lines.append(f"{t['false']}: {len(false)}" + (f", {wh / 1000:.2f} kWh" if wh else ""))
     top = state.events.top_clients(days, now, limit=1)
     if top:
         lines.append(f"{t['top']}: {top[0]['app'] or top[0]['client'] or '?'} ({top[0]['count']}×)")
     return {"period": t[period], "days": n, "from": data["days"][0], "to": data["days"][n - 1] if n else "",
             "wakes": totals["wakes"], "timeouts": totals["timeouts"], "kwh": round(totals["kwh"], 2),
-            "saved_kwh": round(totals["saved_kwh"], 2), "summary": "\n".join(lines) or "–"}
+            "saved_kwh": round(totals["saved_kwh"], 2), "false_wakes": len(false), "summary": "\n".join(lines) or "–"}
 
 
 def next_point(points: tuple, now: float) -> float | None:

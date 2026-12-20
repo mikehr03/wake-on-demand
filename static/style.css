@@ -224,3 +224,12 @@ details.pr4 > summary { font-weight: 600; cursor: pointer; }
 .sugg-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .row-wrap > input, .row-wrap > select { width: auto; }
 .note-add > input, #passkeyName { flex: 1; min-width: 200px; max-width: 420px; }
+/* jobs and wake ledger */
+.jobs { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-bottom: 16px; }
+.job .job-bar { height: 6px; border-radius: 3px; background: var(--border, #8884); margin: 6px 0; overflow: hidden; }
+.job .job-bar span { display: block; height: 100%; background: var(--accent, #4a8); transition: width .4s; }
+.job ol { margin: 6px 0 6px 18px; padding: 0; }
+.job-log { max-height: 180px; overflow: auto; border-top: 1px solid var(--border, #8884); padding-top: 4px; }
+.bad-text { color: var(--bad, #d55); }
+#jobsYaml { width: 100%; }
+.job .row-between { align-items: flex-start; gap: 8px; } .job .row-between button { white-space: nowrap; }

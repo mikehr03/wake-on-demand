@@ -15,8 +15,8 @@ LOG = logging.getLogger("wake-on-demand")
 
 TARGET_TYPES = ("ntfy", "gotify", "discord", "webhook")
 EVENTS = ("wake", "ready", "timeout", "rejected", "sleep", "sleep_failed", "awake_long", "slow_boot", "report",
-          "power_cycle", "ups")
-DEFAULT_ON = ("wake", "timeout", "sleep_failed", "awake_long", "slow_boot", "power_cycle", "ups")
+          "power_cycle", "ups", "job_done", "job_failed")
+DEFAULT_ON = ("wake", "timeout", "sleep_failed", "awake_long", "slow_boot", "power_cycle", "ups", "job_failed")
 REJECTED_REPEAT_SECONDS = 3600
 
 TEXTS = {
@@ -32,6 +32,8 @@ TEXTS = {
         "report": ("wake-on-demand: your {period}", "{summary}"),
         "power_cycle": ("{server}: power cycle", "{server} did not wake – switching {entity} off and on again."),
         "ups": ("UPS on battery", "Servers go to sleep shortly; no wakes until power is back ({state})."),
+        "job_done": ("{job} done", "{job} on {server} finished after {seconds} s."),
+        "job_failed": ("{job} failed", "{job} on {server}: {error}"),
         "test": ("wake-on-demand test", "Notifications work."),
     },
     "de": {
@@ -46,15 +48,19 @@ TEXTS = {
         "report": ("wake-on-demand: deine {period}", "{summary}"),
         "power_cycle": ("{server}: Strom aus und an", "{server} ist nicht aufgewacht – {entity} wird kurz aus- und wieder eingeschaltet."),
         "ups": ("USV im Batteriebetrieb", "Die Server werden gleich schlafen gelegt; kein Wecken, bis der Strom zurück ist ({state})."),
+        "job_done": ("{job} fertig", "{job} auf {server} ist nach {seconds} s fertig."),
+        "job_failed": ("{job} fehlgeschlagen", "{job} auf {server}: {error}"),
         "test": ("wake-on-demand Test", "Benachrichtigungen funktionieren."),
     },
 }
 PRIORITY = {"wake": 3, "ready": 3, "timeout": 4, "rejected": 3, "sleep": 2, "sleep_failed": 4,
-            "awake_long": 4, "slow_boot": 4, "report": 2, "power_cycle": 4, "ups": 5, "test": 3}
+            "awake_long": 4, "slow_boot": 4, "report": 2, "power_cycle": 4, "ups": 5, "test": 3,
+            "job_done": 2, "job_failed": 4}
 TAGS = {"wake": "alarm_clock", "ready": "white_check_mark", "timeout": "warning", "rejected": "no_entry",
         "sleep": "zzz", "sleep_failed": "warning", "awake_long": "electric_plug",
         "slow_boot": "turtle", "report": "bar_chart",
-        "power_cycle": "electric_plug", "ups": "battery", "test": "bell"}
+        "power_cycle": "electric_plug", "ups": "battery", "test": "bell",
+        "job_done": "white_check_mark", "job_failed": "warning"}
 
 
 class NotifyError(ValueError):

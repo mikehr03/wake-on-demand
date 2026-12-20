@@ -34,6 +34,10 @@ One device per server (linked to one device for the instance):
 | `button.<server>_wake` / `_sleep` | Sleep only with a sleep method. |
 | `number.<server>_keep_awake` | Hours, 0 ends it. |
 | `switch.<server>_auto_sleep`, `_wake_schedule`, `_quiet_hours` | The switches from the dashboard. |
+| `sensor.<server>_last_wake_used` | `used` or `false` (false wake) for the last wake by a request. |
+| `sensor.<server>_energy_of_the_last_wake` | Wh from the wake until it slept again, attribute `cost`. Only with a power sensor. |
+| `sensor.<server>_<job>` | Status of each job (`never`, `running`, `ok`, `error`, `cancelled`) with step, current step, message and next run as attributes. |
+| `button.<server>_<job>_run_now` / `_cancel` | Start or cancel the job. |
 | `binary_sensor.wake_on_demand_on_battery`, `_someone_home` | Only with UPS or presence configured. |
 
 Diagnostic sensors: last and typical boot time, idle time, quiet hours.

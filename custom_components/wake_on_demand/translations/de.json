@@ -62,6 +62,12 @@
       },
       "sleep": {
         "name": "Schlafen legen"
+      },
+      "job_run": {
+        "name": "{job}: jetzt starten"
+      },
+      "job_cancel": {
+        "name": "{job}: abbrechen"
       }
     },
     "number": {
@@ -111,6 +117,26 @@
       },
       "cost_today": {
         "name": "Kosten heute"
+      },
+      "job_status": {
+        "name": "{job}",
+        "state": {
+          "never": "Noch nie gelaufen",
+          "running": "Läuft",
+          "ok": "Fertig",
+          "error": "Fehlgeschlagen",
+          "cancelled": "Abgebrochen"
+        }
+      },
+      "last_wake_used": {
+        "name": "Letztes Wecken genutzt",
+        "state": {
+          "used": "Genutzt",
+          "false": "Fehlwecker"
+        }
+      },
+      "last_wake_energy": {
+        "name": "Strom des letzten Weckens"
       }
     },
     "switch": {

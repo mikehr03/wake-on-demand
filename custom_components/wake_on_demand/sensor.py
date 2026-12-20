@@ -15,7 +15,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import WodConfigEntry
-from .entity import WodServerEntity
+from .entity import WodJobEntity, WodServerEntity
 
 FOREVER = 5 * 365 * 24 * 3600
 
@@ -84,6 +84,11 @@ SENSORS = (
     WodSensorDescription(key="keep_awake_until", device_class=SensorDeviceClass.TIMESTAMP,
                          value=lambda s: _until(s.get("keep_awake_until"))),
     WodSensorDescription(key="kept_awake_by", value=lambda s: s.get("kept_awake_by") or s.get("busy_reason")),
+    WodSensorDescription(key="last_wake_used", device_class=SensorDeviceClass.ENUM, options=["used", "false"],
+                         value=lambda s: s.get("last_wake_verdict") or None),
+    WodSensorDescription(key="last_wake_energy", device_class=SensorDeviceClass.ENERGY,
+                         native_unit_of_measurement=UnitOfEnergy.WATT_HOUR, suggested_display_precision=0,
+                         value=lambda s: s.get("last_wake_wh"), present=lambda s: s.get("watts") is not None),
     WodSensorDescription(key="power", device_class=SensorDeviceClass.POWER,
                          native_unit_of_measurement=UnitOfPower.WATT, state_class=SensorStateClass.MEASUREMENT,
                          value=lambda s: s.get("watts"), present=lambda s: s.get("watts") is not None),
@@ -100,8 +105,11 @@ SENSORS = (
 async def async_setup_entry(hass: HomeAssistant, entry: WodConfigEntry,
                             add: AddConfigEntryEntitiesCallback) -> None:
     coordinator = entry.runtime_data
-    add(ServerSensor(coordinator, key, d) for key, server in coordinator.data["servers"].items()
-        for d in SENSORS if d.present(server))
+    entities: list[SensorEntity] = [ServerSensor(coordinator, key, d)
+                                    for key, server in coordinator.data["servers"].items()
+                                    for d in SENSORS if d.present(server)]
+    entities += [JobSensor(coordinator, job) for job in (coordinator.data.get("jobs") or {})]
+    add(entities)
 
 
 class ServerSensor(WodServerEntity, SensorEntity):
@@ -124,4 +132,30 @@ class ServerSensor(WodServerEntity, SensorEntity):
             return {"until_stopped": bool(stamp) and _until(self.server.get("keep_awake_until")) is None}
         if self.entity_description.key == "last_wake":
             return {"result": self.server.get("last_wake_status")}
+        if self.entity_description.key == "last_wake_energy":
+            return {"cost": self.server.get("last_wake_cost")}
         return None
+
+
+class JobSensor(WodJobEntity, SensorEntity):
+    """Status of a job (e.g. the night import), with the current step as attributes."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["never", "running", "ok", "error", "cancelled"]
+
+    def __init__(self, coordinator, job: str) -> None:
+        super().__init__(coordinator, job, "job_status")
+
+    @property
+    def native_value(self) -> str:
+        if self.job.get("running"):
+            return "running"
+        return (self.job.get("last") or {}).get("status") or "never"
+
+    @property
+    def extra_state_attributes(self):
+        last = self.job.get("last") or {}
+        return {"step": last.get("step"), "steps": last.get("steps"), "current": last.get("current") or None,
+                "message": last.get("message") or None, "started": _ts(last.get("started")),
+                "finished": _ts(last.get("finished")), "next_run": _ts(self.job.get("next_run")),
+                "plan": self.job.get("steps")}

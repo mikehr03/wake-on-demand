@@ -546,6 +546,51 @@ const DE = {
   "Token added": "Token angelegt", "Token revoked": "Token widerrufen", "Backup downloaded": "Sicherung heruntergeladen",
   "Backup restored": "Sicherung eingespielt", "Note": "Notiz", "Note deleted": "Notiz gelöscht", "Passkey deleted": "Passkey gelöscht",
   "api": "API", "hook": "Webhook", "peer": "Zweite Instanz",
+  "{n} false wakes in 30 days: {what}": "{n} Fehlwecker in 30 Tagen: {what}",
+  "{f} of {n} wakes nobody used": "{f} von {n} Weckvorgängen ungenutzt",
+  "Requests to this path wake the server, but nothing follows.": "Anfragen auf diesen Pfad wecken den Server, danach passiert nichts.",
+  "This app wakes the server, but nothing follows.": "Diese App weckt den Server, danach passiert nichts.",
+  "Keep waking": "Weiter wecken",
+  "Jobs": "Jobs",
+  "running": "läuft",
+  "done": "fertig",
+  "cancelled": "abgebrochen",
+  "never run": "noch nie gelaufen",
+  "Step {i} of {n}: {what}": "Schritt {i} von {n}: {what}",
+  "last run {ago}": "zuletzt {ago}",
+  "next {t}": "nächster Lauf {t}",
+  "Cancel": "Abbrechen",
+  "Run now": "Jetzt starten",
+  "{n} steps": "{n} Schritte",
+  "Run {name} now?": "{name} jetzt starten?",
+  "Job started": "Job gestartet",
+  "Job is being cancelled": "Job wird abgebrochen",
+  "Job cancelled": "Job abgebrochen",
+  "Job finished": "Job fertig",
+  "Job failed": "Job fehlgeschlagen",
+  "Week": "Woche",
+  "False wakes": "Fehlwecker",
+  "Energy": "Strom",
+  "per wake": "pro Wecken",
+  "No wakes yet.": "Noch keine Weckvorgänge.",
+  "awake {m} min": "{m} Min. wach",
+  "{n} requests after": "{n} Anfragen danach",
+  "false wake": "Fehlwecker",
+  "used": "genutzt",
+  "job": "Job",
+  "job done": "Job fertig",
+  "job failed": "Job fehlgeschlagen",
+  "job cancelled": "Job abgebrochen",
+  "Wake ledger": "Weck-Buch",
+  "Every wake with what it cost until the server slept again, and whether anybody used it. A false wake: woken by a request, but afterwards at most a few real requests (or only the same path again) – usually an app checking in the background.": "Jeder Weckvorgang mit seinen Kosten bis zum nächsten Schlafen und ob jemand den Server genutzt hat. Ein Fehlwecker: durch eine Anfrage geweckt, danach aber höchstens ein paar echte Anfragen (oder nur derselbe Pfad) – meist eine App, die im Hintergrund nachfragt.",
+  "Last wakes": "Letzte Weckvorgänge",
+  "False wake: at most … requests after the wake": "Fehlwecker: höchstens … Anfragen danach",
+  "3, 0 = off": "3, 0 = aus",
+  "SABnzbd (downloads, post-processing)": "SABnzbd (Downloads, Nachbearbeitung)",
+  "Count downloads waiting for post-processing": "Downloads zählen, die auf die Nachbearbeitung warten",
+  "A fixed list of steps for one server, e.g. the night import: wake, check the mount, let SABnzbd post-process, wait until SABnzbd, Sonarr and Radarr are idle, sleep. Run from the overview, Home Assistant, the API or on a schedule. While a job runs, auto-sleep leaves the server alone.": "Eine feste Folge von Schritten für einen Server, z. B. der Nacht-Import: wecken, Mount prüfen, SABnzbd nachbearbeiten lassen, warten bis SABnzbd, Sonarr und Radarr fertig sind, schlafen legen. Start über die Übersicht, Home Assistant, die API oder nach Zeitplan. Solange ein Job läuft, legt Auto-Schlaf den Server nicht schlafen.",
+  "Steps: wake, sleep, command (SSH, exit 0 = ok), http, sabnzbd (resume_pp, pause_pp, resume, pause), homeassistant, wait, wait_idle. A step with optional: true may fail without stopping the job.": "Schritte: wake, sleep, command (SSH, Exit 0 = ok), http, sabnzbd (resume_pp, pause_pp, resume, pause), homeassistant, wait, wait_idle. Ein Schritt mit optional: true darf fehlschlagen, ohne den Job zu stoppen.",
+  "YAML, as under jobs: in config.yaml. Keys shown as ******** stay as they are.": "YAML wie unter jobs: in der config.yaml. Als ******** angezeigte Schlüssel bleiben erhalten.",
 };
 
 let lang = localStorage.getItem("wod-lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
@@ -819,8 +864,16 @@ async function loadOverview() {
     ${list.map((x) => `<div class="sugg-row"><span>${esc(t("{days}: usually needed around {usual} (in {n} of 4 weeks)", { days: fmtDays(x.point), usual: x.usual, n: x.weeks }))}</span>
       <span class="row-wrap inline-actions"><button class="small" data-sugg-apply='${esc(JSON.stringify(x))}'>${esc(t("Wake at {time}", { time: x.point.split(" ").pop() }))}</button>
       <button class="small ghost" data-sugg-dismiss='${esc(JSON.stringify(x))}'>${t("No thanks")}</button></span></div>`).join("")}</div></div>`).join("");
+  const fw = (d.false_wakes || []).map((x) => `<div class="notice suggest"><div>${esc(t("{n} false wakes in 30 days: {what}", {
+      n: x.false, what: x.type === "path" ? x.value : `User-Agent „${x.value}“` }))}
+    <span class="muted small">${esc([x.app, x.servers.join(", "), x.kwh != null ? `${fmtNum(x.kwh, 2)} kWh` : "",
+      x.cost != null ? `${fmtNum(x.cost, 2)} ${(d.energy && d.energy.currency) || ""}` : "",
+      t("{f} of {n} wakes nobody used", { f: x.false, n: x.total })].filter(Boolean).join(" · "))}</span>
+    <div class="sugg-row"><span>${esc(t(x.type === "path" ? "Requests to this path wake the server, but nothing follows." : "This app wakes the server, but nothing follows."))}</span>
+      <span class="row-wrap inline-actions"><button class="small" data-fw-ignore='${esc(JSON.stringify(x))}'>${t(x.type === "path" ? "Ignore path" : "Ignore UA")}</button>
+      <button class="small ghost" data-fw-dismiss='${esc(JSON.stringify(x))}'>${t("Keep waking")}</button></span></div></div></div>`).join("");
   $("#notices").innerHTML = notices.filter(Boolean).map((n) => `<div class="notice warn">${n}</div>`).join("") +
-    info.map((n) => `<div class="notice">${n}</div>`).join("") + sugg +
+    info.map((n) => `<div class="notice">${n}</div>`).join("") + sugg + fw +
     (d.presence && d.presence.home != null ? `<div class="notice ${d.presence.home ? "ok" : ""}">${d.presence.home
       ? `${t("Someone home")}: ${esc(d.presence.who.join(", "))}` : t("Nobody home")}</div>` : "") + price;
   bindIgnoreButtons($("#notices"));
@@ -834,6 +887,19 @@ async function loadOverview() {
     await api("suggestions/dismiss", { method: "POST", body: JSON.parse(b.dataset.suggDismiss) }).catch(() => {});
     loadOverview();
   }));
+  $$("[data-fw-ignore]", $("#notices")).forEach((b) => b.addEventListener("click", async () => {
+    const x = JSON.parse(b.dataset.fwIgnore);
+    b.disabled = true;
+    try { await api("ignore", { method: "POST", body: { type: x.type, value: x.value } }); toast(t("Ignore rule added and applied")); }
+    catch (err) { toast(err.message); }
+    loadOverview();
+  }));
+  $$("[data-fw-dismiss]", $("#notices")).forEach((b) => b.addEventListener("click", async () => {
+    await api("false-wakes/dismiss", { method: "POST", body: JSON.parse(b.dataset.fwDismiss) }).catch(() => {});
+    loadOverview();
+  }));
+  (d.servers || []).forEach((s) => { serverNames[s.key] = s.name; });
+  renderJobs(d.jobs || []);
   overviewMeta = d;
 
   const st = d.stats;
@@ -1000,6 +1066,73 @@ async function addIgnore(type, value) {
   catch (err) { toast(err.message); }
 }
 
+// ---------------------------------------------------------------- jobs ----
+const fmtNum = (v, digits) => Number(v).toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const JOB_BADGE = { running: "waking", ok: "up", error: "bad", cancelled: "down" };
+const JOB_STATUS = { running: "running", ok: "done", error: "failed", cancelled: "cancelled" };
+function renderJobs(jobs) {
+  const el = $("#jobs");
+  if (!jobs.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `<h2>${t("Jobs")}</h2><div class="jobs">${jobs.map((j) => {
+    const last = j.last || {};
+    const st = j.running ? "running" : last.status;
+    const badge = st ? `<span class="badge ${JOB_BADGE[st] || ""}">${esc(t(JOB_STATUS[st] || st))}</span>` : `<span class="badge down">${t("never run")}</span>`;
+    const pct = Math.round(100 * Math.max(0, (last.step || 1) - 1) / Math.max(1, last.steps || 1));
+    const progress = j.running ? `<div class="small">${esc(t("Step {i} of {n}: {what}", { i: last.step, n: last.steps, what: last.current || "" }))}</div>
+      <div class="job-bar"><span style="width:${pct}%"></span></div>` : "";
+    const when = [last.started ? t("last run {ago}", { ago: ago(last.started) }) : "", last.message && !j.running ? last.message : "",
+      j.next_run ? t("next {t}", { t: fmtClockShort(j.next_run) }) : ""].filter(Boolean).map(esc).join(" · ");
+    const log = (last.log || []).map((l) => `<div class="${l.ok ? "" : "bad-text"}">${fmtClockShort(l.ts)} ${esc(l.text)}</div>`).join("");
+    const button = j.running ? `<button class="small ghost danger" data-job-cancel="${esc(j.key)}">${t("Cancel")}</button>`
+      : `<button class="small" data-job-run="${esc(j.key)}" data-name="${esc(j.name)}">${t("Run now")}</button>`;
+    return `<div class="card job"><div class="row-between"><div><b>${esc(j.name)}</b> <span class="muted small">${esc(serverName(j.server))}</span> ${badge}</div>
+      <div class="row-wrap">${button}</div></div>
+      ${progress}<div class="muted small">${when}</div>
+      <details><summary class="small">${esc(t("{n} steps", { n: j.steps.length }))}</summary><ol class="small">${j.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+      ${log ? `<div class="small mono job-log">${log}</div>` : ""}</details></div>`;
+  }).join("")}</div>`;
+  $$("[data-job-run]", el).forEach((b) => b.addEventListener("click", async () => {
+    if (!window.confirm(t("Run {name} now?", { name: b.dataset.name }))) return;
+    b.disabled = true;
+    try { await api(`jobs/${b.dataset.jobRun}/run`, { method: "POST" }); toast(t("Job started")); } catch (err) { toast(err.message); }
+    loadOverview();
+  }));
+  $$("[data-job-cancel]", el).forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api(`jobs/${b.dataset.jobCancel}/cancel`, { method: "POST" }); toast(t("Job is being cancelled")); } catch (err) { toast(err.message); }
+    loadOverview();
+  }));
+}
+
+async function loadLedger() {
+  if (!isAdmin()) return;
+  let d;
+  try { d = await api(`ledger?days=${Math.max(statsDays, 28)}`); } catch (_) { return; }
+  const cur = d.currency || "";
+  const rows = d.weeks.slice(0, 16);
+  $("#ledgerWeeks").innerHTML = rows.length ? `<table class="table small"><thead><tr><th>${t("Week")}</th><th>${t("Server")}</th><th>${t("Wakes")}</th>
+    <th>${t("False wakes")}</th><th>${t("Awake")}</th><th>${t("Energy")}</th><th>${t("Cost")}</th><th>${t("per wake")}</th></tr></thead><tbody>${rows.map((w) => `<tr>
+    <td>${esc(w.week)}</td><td>${esc(w.name)}</td><td>${w.wakes}</td>
+    <td>${w.false ? `<span class="badge bad">${w.false}</span>${w.false_wh ? ` <span class="muted">${fmtNum(w.false_wh / 1000, 2)} kWh</span>` : ""}` : "0"}</td>
+    <td>${fmtNum(w.awake_h, 1)} h</td><td>${w.measured ? fmtNum(w.wh / 1000, 2) + " kWh" : "–"}</td>
+    <td>${w.measured && w.cost ? fmtNum(w.cost, 2) + " " + esc(cur) : "–"}</td><td>${w.wh_per_wake != null ? w.wh_per_wake + " Wh" : "–"}</td></tr>`).join("")}</tbody></table>`
+    : `<p class="muted small">${t("No wakes yet.")}</p>`;
+  $("#ledgerWakes").innerHTML = `<table class="table small"><tbody>${d.wakes.slice(0, 30).map((w) => `<tr>
+    <td>${fmtTime(w.ts)}</td><td>${esc(serverName(w.server))}</td><td>${esc(w.source === "request" ? (w.app || w.client || "") + " " + (w.path || "") : t(w.source))}</td>
+    <td>${ledgerBits(w, cur)}</td></tr>`).join("")}</tbody></table>`;
+}
+function ledgerBits(e, cur) {
+  const bits = [];
+  cur = cur || (overviewMeta && overviewMeta.energy ? overviewMeta.energy.currency : "") || "";
+  if (e.awake_s) bits.push(esc(t("awake {m} min", { m: Math.round(e.awake_s / 60) })));
+  if (e.wh != null) bits.push(`${fmtNum(e.wh, 0)} Wh`);
+  if (e.cost) bits.push(`${fmtNum(e.cost, 2)} ${esc(cur)}`);
+  if (e.requests != null && e.source === "request") bits.push(esc(t("{n} requests after", { n: e.requests })));
+  if (e.verdict === "false") bits.push(`<span class="badge bad">${t("false wake")}</span>`);
+  else if (e.verdict === "used") bits.push(`<span class="badge up">${t("used")}</span>`);
+  return bits.join(" · ");
+}
+
 // ------------------------------------------------------------- history ----
 async function loadHistory(reset) {
   if (reset) { histOldest = null; $("#history").innerHTML = ""; }
@@ -1032,6 +1165,12 @@ function eventRow(e) {
     details.push(t("via {source}", { source: esc(t(e.source)) }));
     if (e.client) details.push(t("client {ip}", { ip: esc(e.client) }));
     if (e.proxy) details.push(t("proxy {ip}", { ip: esc(e.proxy_name || e.proxy) }));
+    const lb = ledgerBits(e);
+    if (lb) details.push(lb);
+  } else if (e.kind === "job") {
+    const lbl = { ok: "job done", error: "job failed", cancelled: "job cancelled" }[e.status] || "job";
+    ev = `<span class="badge ${JOB_BADGE[e.status] || ""}">${esc(t(lbl))}</span>`;
+    details.push(esc(e.reason || ""));
   } else if (e.kind === "suppressed") {
     ev = `<span class="badge down">${t("suppressed")}${e.count > 1 ? " ×" + e.count : ""}</span>`;
     details.push(t("rule: {rule}", { rule: esc(t(e.reason)) }));
@@ -1066,7 +1205,8 @@ const AUDIT_LABELS = { wake: "Wake now", sleep: "Sleep now", keep_awake: "Keep a
   config: "Settings changed", history_clear: "History deleted", test_sleep: "Sleep method tested", power_cycle: "Power cycle",
   auto_sleep: "Auto-sleep", wake_schedule: "Scheduled wake", quiet_hours: "Quiet hours",
   token_add: "Token added", token_revoke: "Token revoked", backup: "Backup downloaded", restore: "Backup restored",
-  note: "Note", note_delete: "Note deleted", passkey_add: "Passkey added", passkey_delete: "Passkey deleted", hook: "Webhook" };
+  note: "Note", note_delete: "Note deleted", passkey_add: "Passkey added", passkey_delete: "Passkey deleted", hook: "Webhook",
+  job: "Job started", job_cancel: "Job cancelled" };
 let serverNames = {};
 const serverName = (k) => serverNames[k] || k || "";
 
@@ -1097,6 +1237,7 @@ const fmtBytes = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.m
 async function loadStats() {
   let d, tr = null;
   loadTimeline();
+  loadLedger();
   const trendsReq = api("trends?months=12").catch(() => null);
   try { d = await api("charts?days=" + statsDays); } catch (err) { $("#charts").innerHTML = `<div class="notice warn">${esc(err.message)}</div>`; return; }
   tr = await trendsReq;
@@ -1443,6 +1584,8 @@ function renderConfig(cfg) {
   $("#primaryUrl").value = prim.url || ""; $("#primaryToken").value = prim.token || ""; $("#primaryName").value = prim.name || "";
   $("#groupServers").value = Object.entries((cfg.dashboard || {}).group_servers || {}).map(([g, v]) => `${g}: ${v.join(", ")}`).join("\n");
   $("#updateCheck").checked = !!cfg.update_check;
+  $("#falseWakeRequests").value = cfg.forward_auth.false_wake_requests ?? 3;
+  $("#jobsYaml").value = cfg.jobs_yaml || "";
   $("#wakeLimit").value = cfg.forward_auth.wake_limit_per_day || "";
   const gqe = cfg.forward_auth.quiet_hours_except || {};
   $("#qeProxies").value = (gqe.proxies || []).join(", "); $("#qeClients").value = (gqe.clients || []).join(", ");
@@ -1590,15 +1733,16 @@ function serviceRow(key, v) {
 }
 
 const BUSY_TYPES = { jellyfin: "Jellyfin (playback, tasks)", command: "Command over SSH (exit 0 = busy)", homeassistant: "Home Assistant entity",
-  sonarr: "Sonarr (queue)", radarr: "Radarr (queue)" };
+  sonarr: "Sonarr (queue)", radarr: "Radarr (queue)", sabnzbd: "SABnzbd (downloads, post-processing)" };
 function busyRow(c) {
   const tr = document.createElement("tr");
   const render = () => {
     const type = $("[data-b=type]", tr).value;
     const cell = $(".busy-fields", tr);
     const v = (f) => esc(c[f] ?? "");
-    cell.innerHTML = type === "sonarr" || type === "radarr"
-      ? `<div class="grid2"><input data-b="url" placeholder="http://192.168.7.10:${type === "sonarr" ? 8989 : 7878}" value="${v("url")}"><input data-b="api_key" type="password" autocomplete="off" placeholder="${esc(t("API key"))}" value="${v("api_key")}"></div>`
+    cell.innerHTML = type === "sonarr" || type === "radarr" || type === "sabnzbd"
+      ? `<div class="grid2"><input data-b="url" placeholder="http://192.168.7.10:${{ sonarr: 8989, radarr: 7878, sabnzbd: 8080 }[type]}" value="${v("url")}"><input data-b="api_key" type="password" autocomplete="off" placeholder="${esc(t("API key"))}" value="${v("api_key")}"></div>`
+        + (type === "sabnzbd" ? `<label class="check"><input type="checkbox" data-b="queued" ${c.queued === false ? "" : "checked"}> ${t("Count downloads waiting for post-processing")}</label>` : "")
       : type === "jellyfin"
       ? `<div class="grid2"><input data-b="url" placeholder="http://192.168.7.10:8096" value="${v("url")}"><input data-b="api_key" type="password" autocomplete="off" placeholder="${esc(t("API key"))}" value="${v("api_key")}"></div>
          <label class="check"><input type="checkbox" data-b="include_paused" ${c.include_paused === false ? "" : "checked"}> ${t("Count paused playback")}</label>`
@@ -1621,6 +1765,7 @@ function collectBusy(node) {
     if (type === "jellyfin") return g("url") ? { type, url: g("url"), api_key: g("api_key"), include_paused: g("include_paused") } : null;
     if (type === "command") return g("command") ? { type, command: g("command") } : null;
     if (type === "sonarr" || type === "radarr") return g("url") ? { type, url: g("url"), api_key: g("api_key") } : null;
+    if (type === "sabnzbd") return g("url") ? { type, url: g("url"), api_key: g("api_key"), queued: g("queued") } : null;
     return g("entity_id") ? { type, entity_id: g("entity_id"), state: g("state") || "on" } : null;
   }).filter(Boolean);
 }
@@ -1714,6 +1859,9 @@ function collectExtras(cfg) {
   });
   cfg.dashboard = { group_servers: groups };
   cfg.update_check = $("#updateCheck").checked;
+  const fw = $("#falseWakeRequests").value.trim();
+  cfg.forward_auth.false_wake_requests = fw === "" ? 3 : Number(fw);
+  cfg.jobs_yaml = $("#jobsYaml").value;
   return cfg;
 }
 

@@ -13,6 +13,13 @@ All notable changes to wake-on-demand. New options are always off until you conf
 - **Home Assistant integration for HACS** (`custom_components/wake_on_demand`): set up in the UI with URL and token, one device per server with status, last wake, boot time, timers, power and cost, buttons wake/sleep, switches, keep-awake and the actions `wake_on_demand.wake`, `.sleep`, `.keep_awake`. Works without MQTT; asks for a new token when the old one is revoked.
 - **Assist sentences** for Home Assistant (`docs/homeassistant/assist/`, German and English).
 
+### Wake ledger and jobs
+
+- **Cost per wake**: every wake now records how long the server stayed up, the energy (with a power sensor) and the cost until it slept again, and how many real requests followed. Shown in the history, in the new "Wake ledger" card under Statistics (per week: wakes, false wakes, kWh, cost, Wh per wake), in `/v1/state`, MQTT and the HACS integration.
+- **False wake detection**: a wake by a request that is followed by at most `forward_auth.false_wake_requests` (default 3, 0 = off) real requests, or only the same path again, is marked as a false wake – typically an app checking `/System/Info/Public` at night. The overview suggests an ignore rule for the path or app with one click; the weekly report counts them.
+- **Jobs** (`jobs:`, Settings → Jobs): fixed steps for one server, e.g. the night import – wake, check the mount over SSH, let SABnzbd post-process (`resume_pp`), wait until SABnzbd, Sonarr and Radarr are idle, pause post-processing, sleep. Steps `wake`, `sleep`, `command`, `http`, `sabnzbd`, `homeassistant`, `wait`, `wait_idle`; optional steps; `on_error: sleep`. Run from the overview ("Run now", progress, log, cancel), Home Assistant (status sensor, run and cancel buttons via MQTT and HACS), `POST /v1/job/<job>/run|cancel` or on a schedule. Auto-sleep waits while a job runs. Notifications `job_done` / `job_failed`.
+- **SABnzbd busy check** (`type: sabnzbd`): downloads and post-processing keep the server awake.
+
 ### Dashboard
 
 - **Backup** of config and history as one file, and restore.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import logging
 import os
 import sqlite3
@@ -28,7 +29,7 @@ CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
     last_ts REAL NOT NULL,
-    kind TEXT NOT NULL,          -- wake | suppressed | rejected | config | sleep | power | warning
+    kind TEXT NOT NULL,          -- wake | suppressed | rejected | config | sleep | power | warning | job
     status TEXT,                 -- wake: waking | ok | timeout · sleep: ok | error · power: up | down
     server TEXT,
     service TEXT,
@@ -77,7 +78,12 @@ CREATE TABLE IF NOT EXISTS passkeys (
 CONFIG_VERSIONS_KEPT = 50
 
 COLUMNS = ("id", "ts", "last_ts", "kind", "status", "server", "service", "host", "path",
-           "user_agent", "client", "proxy", "source", "reason", "wait_seconds", "count")
+           "user_agent", "client", "proxy", "source", "reason", "wait_seconds", "count",
+           "wh", "cost", "requests", "awake_s", "verdict")
+# Added in 1.6 (wake ledger): energy, cost, real requests and awake time of the session a wake started,
+# and the verdict "used" / "false" (nobody used the server afterwards) / "" (planned wake, not judged).
+LEDGER_COLUMNS = (("wh", "REAL"), ("cost", "REAL"), ("requests", "INTEGER"), ("awake_s", "REAL"),
+                  ("verdict", "TEXT"))
 
 
 def _clip(value: Any, limit: int = 500) -> str:
@@ -122,6 +128,10 @@ class EventStore:
         for col in ("cost", "priced_wh"):
             if col not in cols:   # databases from a 1.3 pre-release
                 self._db.execute(f"ALTER TABLE energy ADD COLUMN {col} REAL DEFAULT 0")
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(events)")}
+        for col, kind in LEDGER_COLUMNS:
+            if col not in cols:   # databases from before 1.6
+                self._db.execute(f"ALTER TABLE events ADD COLUMN {col} {kind}")
         self.fixed_price = 0.0    # price per kWh for energy without a dynamic price (set from the config)
         if self.persistent:
             self._db.execute("PRAGMA journal_mode=WAL")
@@ -261,6 +271,10 @@ class EventStore:
             self._db.execute("INSERT INTO kv (key, value) VALUES (?, ?) "
                              "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
+    def kv_delete(self, key: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM kv WHERE key = ?", (key,))
+
     def start_wake(self, svc: Any, *, host: str = "", path: str = "", user_agent: str = "",
                    client: str = "", proxy: str = "", source: str = "request") -> int:
         return self._insert(kind="wake", status="waking", server=svc.server, service=svc.key,
@@ -338,6 +352,9 @@ class EventStore:
                 "AND ts >= ? GROUP BY client, user_agent HAVING c >= ? ORDER BY c DESC LIMIT 10",
                 (since, limit)).fetchall()
         return [{"client": r[0], "user_agent": r[1], "app": ua_family(r[1] or ""), "count": r[2]} for r in rows]
+
+    def record_job(self, server: str, job: str, status: str, detail: str) -> None:
+        self._insert(kind="job", status=status, server=server, service=job, source="job", reason=_clip(detail))
 
     def record_warning(self, server: str, reason: str) -> None:
         self._insert(kind="warning", server=server, reason=_clip(reason))
@@ -655,6 +672,63 @@ class EventStore:
         mid = len(rows) // 2
         med = rows[mid] if len(rows) % 2 else (rows[mid - 1] + rows[mid]) / 2
         return med, len(rows)
+
+    # -- wake ledger (1.6) ------------------------------------------------------------- #
+    def update_session(self, event_id: int, *, wh: float | None, cost: float | None, requests: int,
+                       awake_s: float, verdict: str | None = None) -> None:
+        with self._lock:
+            if verdict is None:
+                self._db.execute("UPDATE events SET wh = ?, cost = ?, requests = ?, awake_s = ? WHERE id = ?",
+                                 (wh, cost, requests, awake_s, event_id))
+            else:
+                self._db.execute("UPDATE events SET wh = ?, cost = ?, requests = ?, awake_s = ?, verdict = ? "
+                                 "WHERE id = ?", (wh, cost, requests, awake_s, verdict, event_id))
+
+    def ledger(self, days: int = 28, now: float | None = None, limit: int = 300) -> list[dict]:
+        """Wakes of the last `days` days with what they cost and whether anybody used the server."""
+        since = (now or time.time()) - days * 86400
+        cols = ("id", "ts", "status", "server", "service", "host", "path", "user_agent", "client", "source",
+                "wait_seconds", "wh", "cost", "requests", "awake_s", "verdict")
+        with self._lock:
+            rows = self._db.execute(f"SELECT {', '.join(cols)} FROM events WHERE kind = 'wake' AND ts >= ? "
+                                    "ORDER BY id DESC LIMIT ?", (since, limit)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(zip(cols, r))
+            d["app"] = ua_family(d["user_agent"] or "") if d["user_agent"] else ""
+            out.append(d)
+        return out
+
+    def ledger_weeks(self, weeks: int = 8, now: float | None = None) -> list[dict]:
+        """Per ISO week and server: wakes, false wakes, energy and cost of the woken sessions."""
+        now = now or time.time()
+        rows = self.ledger(weeks * 7, now, limit=100000)
+        out: dict[tuple, dict] = {}
+        for r in rows:
+            y, w, _ = datetime.date.fromtimestamp(r["ts"]).isocalendar()
+            e = out.setdefault((f"{y}-W{w:02d}", r["server"]), {
+                "week": f"{y}-W{w:02d}", "server": r["server"], "wakes": 0, "false": 0, "wh": 0.0, "cost": 0.0,
+                "false_wh": 0.0, "false_cost": 0.0, "measured": 0, "awake_h": 0.0})
+            e["wakes"] += 1
+            e["awake_h"] += (r["awake_s"] or 0) / 3600
+            if r["wh"] is not None:
+                e["measured"] += 1
+                e["wh"] += r["wh"]
+                e["cost"] += r["cost"] or 0
+            if r["verdict"] == "false":
+                e["false"] += 1
+                e["false_wh"] += r["wh"] or 0
+                e["false_cost"] += r["cost"] or 0
+        result = []
+        for e in sorted(out.values(), key=lambda x: (x["week"], x["server"]), reverse=True):
+            e["wh_per_wake"] = round(e["wh"] / e["measured"]) if e["measured"] else None
+            for k in ("wh", "false_wh"):
+                e[k] = round(e[k], 1)
+            for k in ("cost", "false_cost"):
+                e[k] = round(e[k], 3)
+            e["awake_h"] = round(e["awake_h"], 1)
+            result.append(e)
+        return result
 
     # -- export ------------------------------------------------------------------------- #
     def export_events(self, days: int = 90) -> list[tuple]:

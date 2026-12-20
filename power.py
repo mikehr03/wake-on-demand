@@ -142,6 +142,22 @@ def call_ha(ha: HAConfig, call: HACall, timeout: float = 10) -> None:
         resp.read(512)
 
 
+def ha_service(ha: HAConfig, service: str, entity_id: str = "", data: dict | None = None,
+               timeout: float = 15) -> None:
+    """Call any Home Assistant service with extra data (used by jobs)."""
+    if not ha.enabled:
+        raise PowerError("Home Assistant is not configured (homeassistant.url and token)")
+    domain, name = service.split(".", 1)
+    body = dict(data or {})
+    if entity_id:
+        body["entity_id"] = entity_id
+    req = urllib.request.Request(
+        f"{ha.url}/api/services/{domain}/{name}", data=json.dumps(body).encode(), method="POST",
+        headers={"Authorization": f"Bearer {ha.token}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - user-configured URL
+        resp.read(512)
+
+
 def _usable_key(path: str, data_dir: str) -> str:
     """ssh refuses keys that others can read, and bind-mounted keys often are (or are
     read-only). Use a private copy with mode 600 in the data folder in that case."""

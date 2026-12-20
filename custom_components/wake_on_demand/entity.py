@@ -58,6 +58,29 @@ class WodServerEntity(CoordinatorEntity[WodCoordinator]):
         return super().available and bool(self.server)
 
 
+class WodJobEntity(CoordinatorEntity[WodCoordinator]):
+    """An entity of a job, shown on the device of the job's server."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: WodCoordinator, job: str, name_key: str) -> None:
+        super().__init__(coordinator)
+        self.job_key = job
+        info = (coordinator.data or {}).get("jobs", {}).get(job) or {}
+        self._attr_translation_key = name_key
+        self._attr_translation_placeholders = {"job": info.get("name") or job}
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_job_{job}_{name_key}"
+        self._attr_device_info = server_device(coordinator, info.get("server") or "")
+
+    @property
+    def job(self) -> dict[str, Any]:
+        return ((self.coordinator.data or {}).get("jobs") or {}).get(self.job_key) or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(self.job)
+
+
 class WodHubEntity(CoordinatorEntity[WodCoordinator]):
     _attr_has_entity_name = True
 
