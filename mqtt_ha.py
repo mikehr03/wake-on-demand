@@ -15,6 +15,8 @@ Topics (``base_topic`` defaults to ``wake-on-demand``)::
     <base>/<server>/keep_awake/set    hours (0 = off)
     <base>/<server>/<switch>/set      ON | OFF  (auto_sleep, wake_schedule, quiet_hours)
     <base>/hub/state                  totals for the whole instance
+    <base>/job/<job>/state            JSON with status, step, current step, message (retained)
+    <base>/job/<job>/run/set          any payload → run the job (cancel/set cancels it)
 """
 
 from __future__ import annotations
@@ -117,6 +119,9 @@ def server_state(auto: "Automation", key: str) -> dict:
         "last_wake_result": last.get("status"),
         "last_wake_trigger": (f"{last.get('host') or ''}{last.get('path') or ''}" if last.get("source") == "request"
                               else last.get("source")) if last else None,
+        "last_wake_wh": last.get("wh"),
+        "last_wake_cost": last.get("cost"),
+        "last_wake_verdict": last.get("verdict") or None,
         "last_boot_seconds": w.last_boot_seconds if w.last_boot_seconds is not None else last.get("wait_seconds"),
         "wakes_24h": stats.get("wakes_24h") or 0,
         "wakes_7d": stats.get("wakes_7d") or 0,
@@ -201,6 +206,7 @@ class MQTTBridge:
         self.connected = True
         LOG.info("MQTT connected to %s:%d", self.cfg.host, self.cfg.port)
         client.subscribe(f"{self.base}/+/+/set")
+        client.subscribe(f"{self.base}/job/+/+/set")
         client.subscribe(f"{self.cfg.discovery_prefix}/status")
         client.publish(f"{self.base}/status", "online", retain=True)
         self.publish_discovery()
@@ -228,6 +234,9 @@ class MQTTBridge:
 
     def handle_command(self, topic: str, payload: str) -> None:
         parts = topic[len(self.base) + 1:].split("/")
+        if len(parts) == 4 and parts[0] == "job" and parts[3] == "set":
+            self.handle_job(parts[1], parts[2])
+            return
         if len(parts) != 3 or parts[2] != "set":
             return
         key, cmd = parts[0], parts[1]
@@ -260,6 +269,30 @@ class MQTTBridge:
         state.audit("Home Assistant", cmd, key, payload[:40] if cmd not in ("wake", "sleep") else "")
         self.publish_server(key)
 
+    def handle_job(self, key: str, cmd: str) -> None:
+        state = self.auto.state
+        job = state.cfg.jobs.get(key)
+        if not job or state.cfg.primary:
+            return
+        if cmd == "run":
+            ok, msg = state.jobs.start(key, "homeassistant")
+            LOG.info("Home Assistant: run job %s%s", job.name, "" if ok else f" ({msg})")
+            if ok:
+                state.audit("Home Assistant", "job", job.server, key)
+        elif cmd == "cancel" and state.jobs.cancel(key):
+            LOG.info("Home Assistant: cancel job %s", job.name)
+            state.audit("Home Assistant", "job_cancel", job.server, key)
+        self.publish_job(key)
+
+    def publish_job(self, key: str) -> None:
+        if not self.connected or key not in self.auto.state.cfg.jobs:
+            return
+        last = self.auto.state.jobs.last(key) or {}
+        self.client.publish(f"{self.base}/job/{key}/state", json.dumps({
+            "status": last.get("status") or "never", "step": last.get("step"), "steps": last.get("steps"),
+            "current": last.get("current") or None, "message": last.get("message") or None,
+            "started": _iso(last.get("started")), "finished": _iso(last.get("finished"))}), retain=True)
+
     # -- state ------------------------------------------------------------------ #
     def _on_state_event(self, event: str, server: str, data: dict) -> None:
         if event == "power":
@@ -272,6 +305,8 @@ class MQTTBridge:
             if self.connected and event in HUB_EVENT_TYPES:
                 self.client.publish(f"{self.base}/hub/event", json.dumps({"event_type": event, **data}))
             return
+        if event == "job" and data.get("job"):
+            self.publish_job(data["job"])
         if self.connected and event in EVENT_TYPES:
             self.client.publish(f"{self.base}/{server}/event", json.dumps({"event_type": event, **data}))
         threading.Timer(1.0, self.publish_server, args=(server,)).start()
@@ -288,6 +323,8 @@ class MQTTBridge:
             self.publish_discovery()   # servers, services or options changed
         for key in self.auto.state.cfg.servers:
             self.publish_server(key)
+        for key in self.auto.state.cfg.jobs:
+            self.publish_job(key)
         events = self.auto.state.events
         stats = events.stats()
         info = events.info()
@@ -380,9 +417,13 @@ class MQTTBridge:
                 ("wakes_7d", "Wakes (7 days)", {"icon": "mdi:alarm"}),
                 ("waiting_requests", "Waiting requests", {"state_class": "measurement", "icon": "mdi:timer-sand"}),
                 ("last_wake_trigger", "Last wake trigger", {"icon": "mdi:gesture-tap"}),
+                ("last_wake_verdict", "Last wake used", {"icon": "mdi:account-question"}),
             ):
                 add("sensor", key, obj, {**common, "name": name, "value_template": v(obj), **extra})
             if server.power_sensor:
+                add("sensor", key, "last_wake_energy", {**common, "name": "Energy of the last wake",
+                                                        "value_template": v("last_wake_wh"),
+                                                        "device_class": "energy", "unit_of_measurement": "Wh"})
                 add("sensor", key, "energy_today", {**common, "name": "Energy today", "value_template":
                                                     v("energy_today_kwh"), "device_class": "energy",
                                                     "unit_of_measurement": "kWh", "state_class": "total_increasing"})
@@ -423,6 +464,21 @@ class MQTTBridge:
                                           "value_template": v(flag), "icon": "mdi:toggle-switch"})
             add("event", key, "event", {"name": "Events", "state_topic": f"{base}/{key}/event",
                                         "event_types": EVENT_TYPES, "device": dev})
+            for jkey, job in cfg.jobs.items():
+                if job.server != key:
+                    continue
+                jst = f"{base}/job/{jkey}/state"
+                add("sensor", key, f"job_{jkey}", {
+                    "name": f"{job.name} status", "state_topic": jst, "device": dev,
+                    "value_template": "{{ value_json.status }}", "device_class": "enum",
+                    "options": ["never", "running", "ok", "error", "cancelled"], "icon": "mdi:playlist-play",
+                    "json_attributes_topic": jst})
+                add("button", key, f"job_{jkey}_run", {"name": f"{job.name}: run now", "device": dev,
+                                                       "command_topic": f"{base}/job/{jkey}/run/set",
+                                                       "icon": "mdi:play"})
+                add("button", key, f"job_{jkey}_cancel", {"name": f"{job.name}: cancel", "device": dev,
+                                                          "command_topic": f"{base}/job/{jkey}/cancel/set",
+                                                          "icon": "mdi:stop"})
             for svc in cfg.services_of(key):
                 add("binary_sensor", key, f"svc_{svc.key}", {
                     **common, "name": f"{svc.name} reachable", "device_class": "connectivity",

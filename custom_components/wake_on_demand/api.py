@@ -71,5 +71,11 @@ class WodClient:
         """hours: 0 ends it, a negative value keeps the server awake until it is ended."""
         return await self._request("POST", f"/v1/server/{server}/keep-awake", {"hours": hours})
 
+    async def run_job(self, job: str) -> dict[str, Any]:
+        return await self._request("POST", f"/v1/job/{job}/run")
+
+    async def cancel_job(self, job: str) -> dict[str, Any]:
+        return await self._request("POST", f"/v1/job/{job}/cancel")
+
     async def switch(self, server: str, flag: str, enabled: bool) -> dict[str, Any]:
         return await self._request("POST", f"/v1/server/{server}/switch", {"flag": flag, "enabled": enabled})

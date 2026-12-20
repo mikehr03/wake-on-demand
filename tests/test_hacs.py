@@ -51,9 +51,13 @@ def test_every_entity_has_a_name():
 def test_app_state_matches_the_integration_fixture(tmp_path, slept):
     """The integration is tested against tests_ha/fixtures/state.json; it must look like the real API."""
     app = make_app(tmp_path, sleep=SSH_SLEEP)
-    reconfigure(app, tmp_path, {"api_tokens": {"ha": {"token": TOK, "scopes": ["status", "control"]}}})
+    reconfigure(app, tmp_path, {"api_tokens": {"ha": {"token": TOK, "scopes": ["status", "control"]}},
+                                "jobs": {"import": {"server": "big", "steps": ["wake"]}}})
+    app.config["EVENTS"].kv_set("job:import", '{"status": "ok", "started": 1, "finished": 2, "step": 1, "steps": 1}')
     real = app.test_client().get("/v1/state", headers={"X-Wake-Token": TOK}).get_json()
     fixture = json.loads((ROOT / "tests_ha" / "fixtures" / "state.json").read_text())
     assert set(real) == set(fixture)
     assert set(real["servers"]["big"]) == set(fixture["servers"]["big"])
     assert set(real["servers"]["big"]["switches"]) == set(fixture["servers"]["big"]["switches"])
+    assert set(real["jobs"]["import"]) == set(fixture["jobs"]["import"])
+    assert set(real["jobs"]["import"]["last"]) == set(fixture["jobs"]["import"]["last"])

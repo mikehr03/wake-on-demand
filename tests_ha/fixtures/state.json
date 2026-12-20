@@ -1,6 +1,28 @@
 {
   "currency": "€",
   "follows_primary": false,
+  "jobs": {
+    "import": {
+      "last": {
+        "status": "ok",
+        "started": 1766196000.0,
+        "finished": 1766199600.0,
+        "step": 3,
+        "steps": 3,
+        "current": "",
+        "message": ""
+      },
+      "name": "Night import",
+      "next_run": 1766282400.0,
+      "running": false,
+      "server": "big",
+      "steps": [
+        "wake",
+        "wait 60 s",
+        "sleep"
+      ]
+    }
+  },
   "on_battery": null,
   "price_per_kwh": 0.31,
   "servers": {
@@ -14,11 +36,15 @@
       "idle_seconds": 120,
       "in_quiet_hours": false,
       "ip": "127.0.0.1",
+      "jobs_running": [],
       "keep_awake_until": null,
       "kept_awake_by": "Jellyfin: 1 stream",
       "last_boot_seconds": 41,
       "last_wake": 1766246400.0,
+      "last_wake_cost": 0.02,
       "last_wake_status": "ok",
+      "last_wake_verdict": "false",
+      "last_wake_wh": 58.4,
       "mac": "aa:bb:cc:dd:ee:ff",
       "name": "big",
       "next_wake": null,
@@ -48,11 +74,15 @@
       "idle_seconds": 0,
       "in_quiet_hours": false,
       "ip": "127.0.0.2",
+      "jobs_running": [],
       "keep_awake_until": null,
       "kept_awake_by": null,
       "last_boot_seconds": null,
       "last_wake": null,
+      "last_wake_cost": null,
       "last_wake_status": null,
+      "last_wake_verdict": null,
+      "last_wake_wh": null,
       "mac": "11:22:33:44:55:66",
       "name": "nas",
       "next_wake": null,

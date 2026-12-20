@@ -153,3 +153,17 @@ async def test_keep_awake_until_stopped_and_diagnostics(hass, aioclient_mock, st
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["entry"]["token"] == "**REDACTED**" and diag["entry"]["url"] == "**REDACTED**"
     assert diag["state"]["servers"]["big"]["mac"] == "**REDACTED**"
+
+
+async def test_job_entities(hass, aioclient_mock, state):
+    st = copy.deepcopy(state)
+    await setup(hass, aioclient_mock, st)
+    sensor = hass.states.get("sensor.big_night_import")
+    assert sensor.state == "ok" and sensor.attributes["plan"] == ["wake", "wait 60 s", "sleep"]
+    assert hass.states.get("sensor.big_last_wake_used").state == "false"
+    assert hass.states.get("sensor.big_energy_of_the_last_wake").state == "58.4"
+    aioclient_mock.post(f"{URL}/v1/job/import/run", json={"status": "running"}, status=202)
+    await hass.services.async_call("button", "press", {"entity_id": "button.big_night_import_run_now"},
+                                   blocking=True)
+    assert any(str(c[1]).endswith("/v1/job/import/run") for c in aioclient_mock.mock_calls)
+    assert hass.states.get("button.big_night_import_cancel") is not None

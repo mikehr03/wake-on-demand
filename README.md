@@ -139,6 +139,10 @@ Drop-in update: nothing changes until you use the new options. New dependency in
 `webauthn` (passkeys). If you already use `WAKE_API_TOKEN`, it keeps working and may do
 everything; new tokens under Settings → API tokens can do less. Note: as soon as any token
 is configured, `/status`, `/check` and `/metrics` need one (as before with `api_token`).
+The history database gets five new columns for the wake ledger on the first start (automatic,
+older wakes simply have no values). False wake detection is on with a limit of 3 requests;
+set `forward_auth.false_wake_requests: 0` to turn it off. The Home Assistant integration
+(HACS) is optional and can run next to the MQTT discovery, but then every entity exists twice.
 
 ### Upgrading from 1.1 to 1.4
 
@@ -412,8 +416,8 @@ All new options are off unless configured.
 - **Webhook for Sonarr / Radarr** – Settings → Connect → Webhook in Sonarr/Radarr, URL
   `http://<host>:8080/hook/wake/big?events=download` and a token with permission `hook` as
   password: the server wakes when a download is ready to import. The "Test" button of
-  Sonarr/Radarr is answered without waking. New busy checks `sonarr` and `radarr` keep the
-  server awake while downloads are in the queue or being imported.
+  Sonarr/Radarr is answered without waking. New busy checks `sonarr`, `radarr` and `sabnzbd`
+  keep the server awake while downloads are in the queue, post-processed or imported.
 - **Backup** – Settings → Backup downloads the config and the whole history as one zip and
   restores it (all, only the config or only the history).
 - **Update hint** – `update_check: true` asks GitHub twice a day and shows a link to the
@@ -435,6 +439,19 @@ All new options are off unless configured.
   the URL of port `8080` and a token with `status` and `control`. Every server becomes a
   device with status, buttons, switches and keep-awake, without MQTT. Details:
   [docs/homeassistant/integration.md](docs/homeassistant/integration.md).
+- **Wake ledger** – every wake shows how long the server stayed up, how many real requests
+  followed and, with a power sensor, the Wh and cost until it slept again (history,
+  Statistics → Wake ledger, per week). A wake followed by at most 3 real requests (or only the
+  same path again) is a **false wake**; when one path or app causes most of them, the overview
+  offers "Ignore path" / "Ignore UA". `forward_auth.false_wake_requests` changes the limit
+  (0 = off).
+- **Jobs** – Settings → Jobs takes a list of steps per server in YAML, e.g. the night import:
+  `wake` → `command: mountpoint -q /mnt/media` → `sabnzbd: {action: resume_pp}` →
+  `wait_idle` (SABnzbd, Sonarr, Radarr) → `sabnzbd: {action: pause_pp}` → `sleep`. Start it
+  with "Run now" on the overview, from Home Assistant, with `POST /v1/job/<job>/run` or on a
+  `schedule:`; the overview shows the step it is on and the log. Auto-sleep waits while a job
+  runs; `on_error: sleep` puts the server back to sleep when a step fails. Full example in
+  `config.example.yaml`.
 - **Assist sentences** – `docs/homeassistant/assist/`: "Weck Big", "Halte Big zwei Stunden
   wach", "Ist Big wach?" (German and English) for Home Assistant Assist, using the MQTT
   entities.
@@ -509,6 +526,7 @@ be in the same network/VLAN as wake-on-demand (or reachable by your broadcast ad
 | `/relay/wake` | Send a magic packet in this network for another instance (POST, token required) |
 | `/v1/state` | Everything about every server, for integrations (token `status`) |
 | `/v1/server/<key>/<action>` | `wake`, `sleep`, `keep-awake` (`{"hours": 2}`), `switch` (`{"flag": "auto_sleep", "enabled": false}`) – POST, token `control` |
+| `/v1/job/<job>/run`, `/v1/job/<job>/cancel` | Start or cancel a job (POST, token `control`) |
 | `/hook/wake/<server>` | Webhook that wakes a server, e.g. from Sonarr/Radarr (POST, token `hook`, optional `?events=download,upgrade`) |
 | `/peer/…` | Used by a second instance (token `peer`) |
 
