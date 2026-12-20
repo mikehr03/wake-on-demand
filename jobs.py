@@ -5,6 +5,7 @@
         name: Night import
         server: big
         schedule: "daily 03:00"          # optional, like wake_schedule; also "Run now" and the API
+        cheapest: {window: "00:00-06:00", hours: 2}   # optional: the cheapest 2 h of that window
         on_error: stay                   # stay (default) or sleep: put the server back to sleep
         steps:
           - wake                         # wake and wait until a service answers
@@ -37,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import busy as busy_mod
 import power
+import prices
 import timeplan
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -86,6 +88,7 @@ class Job:
     steps: tuple[Step, ...]
     schedule: tuple[timeplan.Point, ...] = ()
     on_error: str = "stay"
+    cheapest: prices.Cheapest | None = None
 
 
 def _url(value: Any, where: str) -> str:
@@ -202,11 +205,12 @@ def parse_jobs(raw: Any, servers: dict) -> dict[str, Job]:
             raise JobError(f"{where}.on_error sleep needs a sleep method on server {server.key}")
         try:
             schedule = timeplan.parse_points(j.get("schedule"), f"{where}.schedule")
-        except timeplan.RuleError as err:
+            cheapest = prices.parse_cheapest(j.get("cheapest"), f"{where}.cheapest")
+        except (timeplan.RuleError, prices.PriceError) as err:
             raise JobError(str(err)) from None
         out[k] = Job(k, str(j.get("name") or k).strip()[:80], server.key,
                      tuple(parse_step(s, f"{where}.steps[{i}]", server) for i, s in enumerate(steps)),
-                     schedule, on_error)
+                     schedule, on_error, cheapest)
     return out
 
 
@@ -249,6 +253,8 @@ class JobRunner:
         # Tests replace these to run without waiting.
         self.sleep: Callable[[float], None] = time.sleep
         self.clock: Callable[[], float] = time.time
+        # Price forecast (start, end, price) slots; the background loop sets this.
+        self.forecast: Callable[[], list] = lambda: []
 
     # -- queries ------------------------------------------------------------- #
     def running(self, key: str) -> bool:
@@ -273,11 +279,32 @@ class JobRunner:
         out = {}
         for key, job in cfg.jobs.items():
             from automation import next_point
+            nxt = next_point(job.schedule, time.time()) if job.schedule else None
+            cheap = self.cheapest_plan(job, time.time()) if job.cheapest else None
+            if cheap and (nxt is None or cheap["start"] < nxt):
+                nxt = cheap["start"]
             out[key] = {"name": job.name, "server": job.server, "steps": [s.describe() for s in job.steps],
-                        "schedule": [str(p) for p in job.schedule],
-                        "next_run": next_point(job.schedule, time.time()) if job.schedule else None,
+                        "schedule": [str(p) for p in job.schedule] + ([str(job.cheapest)] if job.cheapest else []),
+                        "next_run": nxt, "cheapest": cheap,
                         "running": self.running(key), "last": self.last(key)}
         return out
+
+    def cheapest_plan(self, job: Job, now: float) -> dict | None:
+        """When the job runs in its current or next window (cheapest stretch, or the window start)."""
+        try:
+            start, ws, we, from_forecast = prices.plan(job.cheapest, self.forecast() or [], now)
+        except prices.PriceError:
+            return None
+        if self.state.events.kv_get(f"job:cheap:{job.key}") == str(round(ws)):
+            # this window's run is done: show the next one
+            try:
+                start, ws, we, from_forecast = prices.plan(job.cheapest, self.forecast() or [], we + 1)
+            except prices.PriceError:
+                return None
+        slots = self.forecast() or []
+        price = prices.block_price(slots, start, start + job.cheapest.hours * 3600) if from_forecast else None
+        return {"start": start, "window_start": ws, "window_end": we, "forecast": from_forecast,
+                "price": round(price, 4) if price is not None else None}
 
     # -- control ------------------------------------------------------------- #
     def start(self, key: str, source: str, *, wait: bool = False) -> tuple[bool, str]:
@@ -291,6 +318,9 @@ class JobRunner:
             self.runs[key] = run
         LOG.info("Job %s started (%s)", job.name, source)
         self.state._emit("job", job.server, job=key, status="running")
+        server = self.state.cfg.servers.get(job.server)
+        self.state.notifier.notify("job_started", job=job.name, server=server.name if server else job.server,
+                                   source=source, job_key=key, server_key=job.server)
         t = threading.Thread(target=self._run, args=(job, run), daemon=True, name=f"job-{key}")
         t.start()
         if wait:
@@ -308,6 +338,21 @@ class JobRunner:
         for key, job in self.state.cfg.jobs.items():
             if job.schedule and timeplan.due_points(job.schedule, since, now) and not self.running(key):
                 self.start(key, "schedule")
+            if job.cheapest:
+                self._maybe_cheapest(job, now)
+
+    def _maybe_cheapest(self, job: Job, now: float) -> None:
+        try:
+            start, ws, we, from_forecast = prices.plan(job.cheapest, self.forecast() or [], now)
+        except prices.PriceError:
+            return
+        done = f"job:cheap:{job.key}"
+        if not ws <= now < we or self.state.events.kv_get(done) == str(round(ws)):
+            return
+        if now < start or self.running(job.key):
+            return
+        self.state.events.kv_set(done, str(round(ws)))
+        self.start(job.key, "cheapest hour" if from_forecast else "window start")
 
     # -- the run itself ------------------------------------------------------ #
     def _log(self, run: Run, ok: bool, text: str) -> None:
@@ -360,9 +405,11 @@ class JobRunner:
         LOG.info("Job %s finished: %s%s", job.name, run.status, f" ({run.message})" if run.message else "")
         name = server.name if server else job.server
         if run.status == "error":
-            state.notifier.notify("job_failed", job=job.name, server=name, error=run.message)
+            state.notifier.notify("job_failed", job=job.name, server=name, error=run.message, job_key=job.key,
+                                  server_key=job.server)
         elif run.status == "ok":
-            state.notifier.notify("job_done", job=job.name, server=name, seconds=took)
+            state.notifier.notify("job_done", job=job.name, server=name, seconds=took, job_key=job.key,
+                                  server_key=job.server)
         state._emit("job", job.server, job=job.key, status=run.status, message=run.message)
 
     def _step(self, job: Job, server: Any, step: Step, run: Run) -> str:

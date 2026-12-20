@@ -78,6 +78,11 @@ servers:
     #   entity_id: switch.big_plug  # needs "Restore on AC power loss" in the BIOS
     #   off_seconds: 15
     #   max_per_day: 1
+    # smart: true                   # SMART check over SSH after each wake (needs sleep: ssh, smartctl)
+    # smart:                        # or with options
+    #   devices: [/dev/sda, /dev/nvme0]   # empty = smartctl --scan
+    #   sudo: true                  # run smartctl through sudo -n
+    #   min_hours: 12               # check at most this often
 
     services:                      # service keys must be unique across all servers
       jellyfin:
@@ -119,6 +124,16 @@ forward_auth:
   # A wake counts as a false wake when at most this many real requests follow it
   # (or only the same path again). The overview then suggests an ignore rule. 0 = off.
   # false_wake_requests: 3
+  # Quarantine: a client with this many false wakes within `days` may not wake the
+  # servers for `hours`. Release early in the overview. after: 0 = off.
+  # quarantine:
+  #   after: 3
+  #   days: 7
+  #   hours: 24
+  # Names for client IPs in the ledger ("cost per device").
+  # client_names:
+  #   192.168.1.40: "Living room TV"
+  #   192.168.1.41: "Kids tablet"
   # Default exceptions to quiet hours for every server without its own quiet_hours_except.
   # quiet_hours_except:
   #   proxies: ["Internal Zoraxy"]
@@ -139,10 +154,14 @@ forward_auth:
 #     - type: ntfy       # ntfy | gotify | discord | webhook
 #       url: https://ntfy.sh/my-topic
 #       token: ""        # ntfy access token, Gotify app token or webhook bearer token
+#   actions:             # ntfy buttons (keep awake 2 h, sleep, cancel/re-run job)
+#     url: https://wake.example.com   # address of wake-on-demand that your phone can reach
+#     token: ""          # /v1 token with the scopes wake, sleep and jobs
 
 # Optional: more notification events (defaults in brackets):
 #   on_sleep (false), on_sleep_failed (true), on_awake_long (true)
 #   on_slow_boot (true), on_report (false), on_power_cycle (true), on_ups (true)
+#   on_job_started (false), on_quarantine (true), on_disk_warning (true)
 
 # Optional: energy price for costs and savings (needs power_sensor on a server).
 # energy:
@@ -244,6 +263,30 @@ forward_auth:
 #           timeout_minutes: 240
 #       - sabnzbd: {url: http://192.168.1.20:8080, api_key: "…", action: pause_pp}
 #       - sleep
+#   scrub:
+#     server: big
+#     cheapest:                       # instead of schedule: start in the cheapest hours
+#       window: "00:00-06:00"         # of this window (price forecast from energy.price_sensor;
+#       hours: 2                      # without a forecast: at the start of the window)
+#     steps: [wake, {command: "zpool scrub tank"}, wait_idle, sleep]
+
+# Optional: a simple status page for the family at /family (only from the home network).
+# family_page:
+#   title: "Our servers"
+#   servers: [big]                    # empty = all
+#   allow_wake: true                  # show a "wake" button
+#   networks: ["192.168.0.0/16"]      # default: private networks
+#   trusted_proxies: ["10.0.20.2"]    # read X-Forwarded-For only from these
+#   language: de
+
+# Optional: after every save in the dashboard, write config.yaml into a Git repository
+# (GitHub or Gitea/Forgejo). Secrets are masked unless secrets: true.
+# config_backup:
+#   repo: https://github.com/me/homelab-config   # or https://git.example.com/me/config
+#   token: ""                         # token with write access to the repository contents
+#   branch: main
+#   path: wake-on-demand/config.yaml
+#   secrets: false
 
 # Optional: protects /check/<service> and /status.
 # Can also be set via the WAKE_API_TOKEN environment variable (preferred).

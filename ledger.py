@@ -17,10 +17,13 @@ live values and a restart does not lose them.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+LOG = logging.getLogger("wake-on-demand")
 
 # A wake that never came up is closed after this long.
 GIVE_UP_SECONDS = 1800
@@ -66,6 +69,7 @@ class Ledger:
         self._lock = threading.Lock()
         self.threshold = 3
         self._loaded = False
+        self.on_close: Any = None     # callback(session, verdict) – quarantine of clients with false wakes
 
     def _load(self) -> None:
         if self._loaded:
@@ -164,8 +168,14 @@ class Ledger:
             s = self.open.pop(server, None)
         if not s:
             return None
-        self._flush(s, now, self.verdict(s))
+        verdict = self.verdict(s)
+        self._flush(s, now, verdict)
         self.store.kv_delete(f"ledger:{server}")
+        if self.on_close:
+            try:
+                self.on_close(s, verdict)
+            except Exception:  # noqa: BLE001 - never break the background loop
+                LOG.exception("Ledger close callback failed")
         return s
 
     def live(self, server: str) -> dict | None:

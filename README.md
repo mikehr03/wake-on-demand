@@ -456,6 +456,34 @@ All new options are off unless configured.
   wach", "Ist Big wach?" (German and English) for Home Assistant Assist, using the MQTT
   entities.
 
+### Since 1.5 (next release)
+
+All new options are off unless configured. Examples for each are in `config.example.yaml`.
+
+- **Quarantine** – `forward_auth.quarantine: {after: 3, days: 7, hours: 24}`: a client (IP +
+  app) with 3 false wakes in 7 days may not wake the server for 24 hours after the last one.
+  It simply sees the sleeping server. The overview lists blocked clients with "Release".
+- **Cost per device** – Statistics → Wake ledger → Cost per device: wakes, false wakes, energy
+  and cost per client. `forward_auth.client_names` (Settings → Proxy names) gives them names.
+- **Cheapest hour** – a job with `cheapest: {window: "00:00-06:00", hours: 2}` runs in the
+  cheapest two hours of that window. The prices come from the attributes of the price sensor
+  (`raw_today`/`raw_tomorrow`, `today`/`tomorrow`, `data` …), as Nord Pool, EPEX Spot, Tibber
+  or Energi Data Service publish them. Without prices it starts when the window begins.
+- **Buttons in ntfy** – `notifications.actions: {url: https://wake.example.com, token: …}`
+  adds "Keep awake 2 h", "Sleep now", "Cancel job" and "Run again" to ntfy messages. The phone
+  calls `/v1/…` directly with that token (permission `control`), so it must reach the API port.
+- **Family page** – `family_page: {enabled: true}` serves `/family` on the dashboard port: no
+  login, only from private networks (or `networks:`), shows awake / starting / asleep and a
+  "Wake" button. Behind a proxy list it under `trusted_proxies`.
+- **Disk check** – `smart: true` (or `{devices: [/dev/sda], sudo: true, min_hours: 12}`) on a
+  server with SSH sleep runs `smartctl` after a wake and warns about failing self-assessment,
+  pending or new bad sectors, wear and heat. Needs smartmontools 7+ on the server.
+- **Config backup to Git** – `config_backup: {repo: https://github.com/you/wake-config, token:
+  …}` commits every saved change (GitHub, Gitea, Forgejo). Tokens and passwords are committed
+  as `********` unless `secrets: true`.
+- **Metrics** – energy, cost and false wakes per server, job runs and durations, quarantined
+  clients and disk health for Prometheus and the Grafana dashboard.
+
 ### Login through Authelia or Authentik (optional)
 
 Put the dashboard behind your reverse proxy with Authelia/Authentik forward-auth and let
@@ -529,6 +557,7 @@ be in the same network/VLAN as wake-on-demand (or reachable by your broadcast ad
 | `/v1/job/<job>/run`, `/v1/job/<job>/cancel` | Start or cancel a job (POST, token `control`) |
 | `/hook/wake/<server>` | Webhook that wakes a server, e.g. from Sonarr/Radarr (POST, token `hook`, optional `?events=download,upgrade`) |
 | `/peer/…` | Used by a second instance (token `peer`) |
+| `/family` | Family status page with a wake button (only with `family_page:`, only from your networks) |
 
 Home Assistant can also use `/check/<service>` and the MQTT topics; the dashboard API is for
 the dashboard only.

@@ -1,6 +1,6 @@
 // wake-on-demand service worker: makes the dashboard installable and opens the
 // page shell offline. API calls always go to the network (live data only).
-const CACHE = "wod-shell-v5";
+const CACHE = "wod-shell-v6";
 const SHELL = ["./", "assets/style.css", "assets/app.js", "assets/charts.js", "assets/icon-192.png"];
 
 self.addEventListener("install", (e) => {

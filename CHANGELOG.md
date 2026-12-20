@@ -2,7 +2,24 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
-## 1.5.0 – unreleased
+## Unreleased
+
+### Fewer false wakes, cheaper jobs, more insight
+
+- **Quarantine for false wakes** (`forward_auth.quarantine: {after: 3, days: 7, hours: 24}`, off by default): a client (IP + app) with that many false wakes may not wake the server for a while. It just sees the sleeping server. The overview lists blocked clients with a "Release" button; notification `quarantine`.
+- **Cost per device**: the wake ledger now also adds up wakes, false wakes, energy and cost per client. Name your devices with `forward_auth.client_names: {192.168.10.21: Apple TV}`.
+- **Cheapest hour for jobs** (`cheapest: {window: "00:00-06:00", hours: 2}` on a job): runs in the cheapest stretch of the window, from the price forecast in the attributes of `energy.price_sensor` (Nord Pool, EPEX Spot, Tibber, Energi Data Service …). Without prices it starts at the window's beginning.
+- **Buttons in ntfy notifications** (`notifications.actions: {url, token}`): keep awake for 2 hours and sleep now on wake/up/not sleeping, cancel on the new `job_started` notification, run again on `job_failed`.
+- **Family page** (`family_page:`): a plain status page at `/family` without login, only from your own networks – awake, starting or asleep, and a "Wake" button.
+- **Disk check after a wake** (`smart:` per server): reads SMART over the SSH login of the sleep settings, at most every 12 hours, and warns (`disk_warning`) when a disk fails its self-assessment, gets bad sectors, is worn out or hot. Shown on the overview, in `/v1/state`, the HACS integration (binary sensor "Disk problem"), MQTT and Prometheus.
+- **Config backup to Git** (`config_backup: {repo, token}`): every saved change becomes a commit in a GitHub, Gitea or Forgejo repository, secrets masked unless `secrets: true`. "Back up now" in the settings.
+- **More Prometheus metrics**: energy, cost and false wakes per server, job runs, running jobs and their last duration, quarantined clients, disk health and temperature. The Grafana dashboard has panels for them.
+
+### Fixed
+
+- The self-check no longer reads the whole Home Assistant state list (it can be many MB on large installations and was reported as "not reachable"): it asks `/api/` and then each entity on its own.
+
+## 1.5.0 – 2026-12-20
 
 ### Two instances and integrations
 

@@ -167,3 +167,12 @@ async def test_job_entities(hass, aioclient_mock, state):
                                    blocking=True)
     assert any(str(c[1]).endswith("/v1/job/import/run") for c in aioclient_mock.mock_calls)
     assert hass.states.get("button.big_night_import_cancel") is not None
+
+
+async def test_disk_problem(hass, aioclient_mock, state):
+    st = copy.deepcopy(state)
+    await setup(hass, aioclient_mock, st)
+    problem = hass.states.get("binary_sensor.big_disk_problem")
+    assert problem.state == "on"
+    assert problem.attributes["warnings"] == ["/dev/sda: pending sectors 0 → 8"]
+    assert problem.attributes["max_temperature"] == 41

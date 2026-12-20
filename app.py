@@ -31,10 +31,13 @@ from typing import Any, Callable
 import yaml
 from flask import Flask, Response, jsonify, request
 
+import family as family_mod
+import gitbackup
 import jobs as jobs_mod
 import ledger as ledger_mod
 import peer
 import power
+import smart as smart_mod
 import timeplan
 import tokens
 from history import EventStore, HistoryConfig, LogBuffer, parse_history
@@ -92,6 +95,14 @@ class PresenceConfig:
     entities: tuple[str, ...] = ()        # person.* / device_tracker.* – "home" = someone is home
     away_idle_minutes: float = 0.0        # shorter auto-sleep idle time while nobody is home
     wake_on_arrival: tuple[str, ...] = () # server keys to wake when the first person comes home
+
+
+@dataclass(frozen=True)
+class QuarantineConfig:
+    """Clients (IP + app) with many false wakes may not wake for a while."""
+    after: int = 3          # false wakes …
+    days: float = 7.0       # … within this many days
+    hours: float = 24.0     # blocked this long after the last one
 
 
 @dataclass(frozen=True)
@@ -209,6 +220,7 @@ class Server:
     wake_relay: power.RelayConfig | None = None
     power_cycle: PowerCycleConfig | None = None      # PR5
     quiet_hours_except: QuietExcept | None = None    # requests that still wake during quiet hours
+    smart: Any = None                                # smart.SmartConfig: disk health after a wake
 
     def in_quiet_hours(self, now: time.struct_time | None = None) -> bool:
         return timeplan.in_any(self.quiet_hours, now)
@@ -266,6 +278,11 @@ class Config:
     # wake ledger and jobs
     false_wake_requests: int = 3          # a wake with at most this many real requests afterwards is a false wake
     jobs: dict = field(default_factory=dict)   # jobs.Job by key
+    # after 1.5
+    quarantine: QuarantineConfig | None = None
+    client_names: dict[str, str] = field(default_factory=dict)   # IP -> name, for the dashboard
+    family_page: Any = None               # family.FamilyConfig
+    config_backup: Any = None             # gitbackup.BackupConfig
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
@@ -457,6 +474,15 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         raise ConfigError(str(err)) from None
     if any(st.type == "homeassistant" for j in job_map.values() for st in j.steps) and not ha.enabled:
         raise ConfigError("A job step uses Home Assistant – set homeassistant.url and token")
+    quarantine = _parse_quarantine(fwd.get("quarantine"))
+    names = fwd.get("client_names") or {}
+    if not isinstance(names, dict):
+        raise ConfigError("forward_auth.client_names must map IP addresses to names")
+    try:
+        family = family_mod.parse_family(raw.get("family_page"), servers)
+        backup = gitbackup.parse_backup(raw.get("config_backup"))
+    except (family_mod.FamilyError, gitbackup.BackupError) as err:
+        raise ConfigError(str(err)) from None
     group_servers = _parse_group_servers((raw.get("dashboard") or {}).get("group_servers"), servers)
     logo = str(fwd.get("waiting_page_logo") or "").strip()
     if logo and not logo.startswith(("https://", "http://", "/", "data:image/")):
@@ -518,7 +544,28 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         group_servers=group_servers,
         false_wake_requests=false_wake_requests,
         jobs=job_map,
+        quarantine=quarantine,
+        client_names={str(k).strip(): str(v).strip()[:60] for k, v in names.items() if str(k).strip()},
+        family_page=family,
+        config_backup=backup,
     )
+
+
+def _parse_quarantine(raw: Any) -> QuarantineConfig | None:
+    """forward_auth.quarantine: {after: 3, days: 7, hours: 24} – off when missing or after is 0."""
+    if not raw:
+        return None
+    if not isinstance(raw, dict):
+        raise ConfigError("forward_auth.quarantine must be a mapping (after, days, hours)")
+    try:
+        q = QuarantineConfig(int(raw.get("after", 3)), float(raw.get("days", 7)), float(raw.get("hours", 24)))
+    except (TypeError, ValueError):
+        raise ConfigError("forward_auth.quarantine: after, days and hours must be numbers") from None
+    if q.after <= 0:
+        return None
+    if q.days <= 0 or q.hours <= 0:
+        raise ConfigError("forward_auth.quarantine: days and hours must be more than 0")
+    return q
 
 
 def _parse_group_servers(raw: Any, servers: dict) -> dict[str, tuple[str, ...]]:
@@ -655,7 +702,12 @@ def _parse_server_options(s: dict, where: str) -> dict:
             raise ConfigError(f"{where}.calendar.entity_id must be a calendar entity, e.g. calendar.movie_night")
         calendar = CalendarConfig(str(cal["entity_id"]).strip(), _float_opt(cal, "before_minutes", where) or
                                   (10.0 if "before_minutes" not in cal else 0.0), str(cal.get("match") or "").strip())
+    try:
+        smart = smart_mod.parse_smart(s.get("smart"), f"{where}.smart", sleep)
+    except smart_mod.SmartError as err:
+        raise ConfigError(str(err)) from None
     return dict(
+        smart=smart,
         busy_checks=checks, power_sensor=str(s.get("power_sensor") or "").strip(),
         awake_above_watts=_float_opt(s, "awake_above_watts", where), calendar=calendar,
         backup_windows=backups, wake_relay=relay, power_cycle=power_cycle,
@@ -924,7 +976,9 @@ class State:
         self.peer = peer.PeerClient()             # used when this instance follows a primary
         self.peer_typical: dict[str, float] = {}  # boot time the primary reported
         self.ledger = ledger_mod.Ledger(self.events)   # what each wake cost, false wakes
+        self.ledger.on_close = self._ledger_closed
         self.jobs = jobs_mod.JobRunner(self)
+        self._smart_running: set[str] = set()
         self.apply(cfg)
 
     def apply(self, cfg: Config) -> None:
@@ -985,7 +1039,8 @@ class State:
         what = trigger.get("source", "request")
         if what == "request":
             what = f"{trigger.get('host', '')}{trigger.get('path', '')}"
-        self.notifier.notify("wake", server=server.name if server else svc.server, service=svc.name, trigger=what)
+        self.notifier.notify("wake", server=server.name if server else svc.server, service=svc.name, trigger=what,
+                             server_key=svc.server, can_sleep=bool(server and server.sleep))
         self._emit("wake", svc.server, service=svc.key, trigger=what)
         return event_id
 
@@ -995,7 +1050,8 @@ class State:
         self.events.finish_wake(event_id, ok, elapsed)
         server = self.cfg.servers.get(svc.server)
         name = server.name if server else svc.server
-        self.notifier.notify("ready" if ok else "timeout", server=name, service=svc.name, seconds=round(elapsed, 1))
+        self.notifier.notify("ready" if ok else "timeout", server=name, service=svc.name, seconds=round(elapsed, 1),
+                             server_key=svc.server, can_sleep=bool(server and server.sleep))
         self._emit("ready" if ok else "timeout", svc.server, service=svc.key, seconds=round(elapsed, 1))
         factor = self.cfg.boot_warning_factor
         if ok and factor:
@@ -1008,6 +1064,139 @@ class State:
                 self._emit("slow_boot", svc.server, seconds=round(elapsed), median=round(median))
         if not ok and server and server.power_cycle:
             self.maybe_power_cycle(server, svc)
+        if ok and server and server.smart:
+            self.maybe_check_disks(svc.server, delay=30)
+
+    # -- quarantine: clients that keep waking the server for nothing ------------- #
+    def _release_key(self, client: str, user_agent: str) -> str:
+        return f"quarantine:release:{client}|{user_agent}"[:600]
+
+    def quarantine_status(self, client: str, user_agent: str, now: float | None = None) -> tuple[int, float | None]:
+        """(false wakes that count, blocked until – None when the client may wake)."""
+        q = self.cfg.quarantine
+        if not q:
+            return 0, None
+        now = time.time() if now is None else now
+        released = float(self.events.kv_get(self._release_key(client, user_agent), "0") or 0)
+        n, last = self.events.false_wakes_of(client, user_agent, max(now - q.days * 86400, released))
+        if n >= q.after and last and now < last + q.hours * 3600:
+            return n, last + q.hours * 3600
+        return n, None
+
+    def quarantined(self, now: float | None = None) -> list[dict]:
+        q = self.cfg.quarantine
+        if not q:
+            return []
+        now = time.time() if now is None else now
+        out = []
+        for g in self.events.false_wake_groups(q.after, now - q.days * 86400):
+            n, until = self.quarantine_status(g["client"], g["user_agent"], now)
+            if until:
+                out.append({**g, "count": n, "until": until, "name": self.cfg.client_names.get(g["client"], "")})
+        return out
+
+    def release_quarantine(self, client: str, user_agent: str) -> None:
+        self.events.kv_set(self._release_key(client, user_agent), repr(time.time()))
+
+    def _ledger_closed(self, session: Any, verdict: str) -> None:
+        q = self.cfg.quarantine
+        if verdict != "false" or not q:
+            return
+        ev = self.events.wake_event(session.event_id)
+        if not ev or not ev.get("client"):
+            return
+        n, until = self.quarantine_status(ev["client"], ev.get("user_agent") or "")
+        if until and n == q.after:
+            from history import ua_family
+            name = self.cfg.client_names.get(ev["client"]) or ev["client"]
+            app_name = ua_family(ev.get("user_agent") or "")
+            who = f"{name} ({app_name})" if app_name else name
+            server = self.cfg.servers.get(session.server)
+            LOG.warning("%s caused %d false wakes – it may not wake %s for %g h", who, n,
+                        server.name if server else session.server, q.hours)
+            self.events.record_warning(session.server, f"quarantine: {who} ({n} false wakes)")
+            self.notifier.notify("quarantine", client=who, server=server.name if server else session.server,
+                                 count=n, hours=f"{q.hours:g}")
+            self._emit("quarantine", session.server, client=ev["client"], count=n, until=until)
+
+    # -- disk health after a wake --------------------------------------------- #
+    def smart_result(self, key: str) -> dict | None:
+        try:
+            return json.loads(self.events.kv_get(f"smart:{key}", "") or "null")
+        except ValueError:
+            return None
+
+    def maybe_check_disks(self, key: str, *, force: bool = False, delay: float = 0,
+                          wait: bool = False) -> dict | None:
+        server = self.cfg.servers.get(key)
+        if not server or not server.smart:
+            return None
+        last = self.smart_result(key)
+        if not force and last and time.time() - last.get("ts", 0) < server.smart.min_hours * 3600:
+            return None
+        with self._lock:
+            if key in self._smart_running:
+                return None
+            self._smart_running.add(key)
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                if delay:
+                    time.sleep(delay)
+                result = smart_mod.check(server, last)
+                box["result"] = result
+                self.events.kv_set(f"smart:{key}", json.dumps(result))
+                new = sorted(set(result["warnings"]) - set((last or {}).get("warnings") or []))
+                if result["warnings"]:
+                    LOG.warning("Disks of %s: %s", server.name, "; ".join(result["warnings"]))
+                if new:
+                    self.events.record_warning(key, "disks: " + "; ".join(new)[:400])
+                    self.notifier.notify("disk_warning", server=server.name, warnings="\n".join(new))
+                elif result["error"] and not result["disks"]:
+                    LOG.warning("Disk check of %s failed: %s", server.name, result["error"])
+                self._emit("disks", key, ok=result["ok"], warnings=result["warnings"])
+            finally:
+                with self._lock:
+                    self._smart_running.discard(key)
+
+        t = threading.Thread(target=run, daemon=True, name=f"smart-{key}")
+        t.start()
+        if wait:
+            t.join()
+            return box.get("result")
+        return None
+
+    # -- config backup to Git ------------------------------------------------- #
+    def backup_config(self, text: str, detail: str, mask: Callable[[str], str], *, wait: bool = False) -> dict | None:
+        cfg = self.cfg.config_backup
+        if not cfg or not text:
+            return None
+        content = text if cfg.secrets else mask(text)
+        box: dict = {}
+
+        def run() -> None:
+            entry = {"ts": round(time.time()), "detail": detail}
+            try:
+                entry.update(ok=True, result=gitbackup.push(cfg, content, f"wake-on-demand: {detail}"))
+                LOG.info("Config backed up to %s (%s)", cfg.web_url, entry["result"])
+            except gitbackup.BackupError as err:
+                entry.update(ok=False, error=str(err))
+                LOG.warning("Config backup to %s failed: %s", cfg.web_url, err)
+            self.events.kv_set("config_backup:last", json.dumps(entry))
+            box["entry"] = entry
+
+        if wait:
+            run()
+            return box.get("entry")
+        threading.Thread(target=run, daemon=True, name="config-backup").start()
+        return None
+
+    def backup_status(self) -> dict | None:
+        try:
+            return json.loads(self.events.kv_get("config_backup:last", "") or "null")
+        except ValueError:
+            return None
 
     # -- last resort: power cycle through a smart plug ------------------------ #
     def maybe_power_cycle(self, server: Server, svc: Service) -> bool:
@@ -1286,6 +1475,49 @@ def render_metrics(state: "State", events: EventStore, auto: Any = None) -> str:
             "# TYPE wake_on_demand_sleeps_total counter"]
     out += [f'wake_on_demand_sleeps_total{{server="{_label(srv)}",result="{_label(res)}"}} {n}'
             for (srv, res), n in sorted(counts.get("sleeps", {}).items())]
+    ledger = counts.get("ledger", {})
+    out += ["# HELP wake_on_demand_wake_energy_wh_total Energy of the woken sessions (power sensor), stored history.",
+            "# TYPE wake_on_demand_wake_energy_wh_total counter"]
+    out += [f'wake_on_demand_wake_energy_wh_total{{server="{_label(k)}"}} {v["wh"]:.1f}' for k, v in sorted(ledger.items())]
+    out += ["# HELP wake_on_demand_wake_cost_total Cost of the woken sessions, stored history.",
+            "# TYPE wake_on_demand_wake_cost_total counter"]
+    out += [f'wake_on_demand_wake_cost_total{{server="{_label(k)}"}} {v["cost"]:.4f}' for k, v in sorted(ledger.items())]
+    out += ["# HELP wake_on_demand_false_wakes_total Wakes nobody used (false wakes), stored history.",
+            "# TYPE wake_on_demand_false_wakes_total counter"]
+    out += [f'wake_on_demand_false_wakes_total{{server="{_label(k)}"}} {v["false"]}' for k, v in sorted(ledger.items())]
+    out += ["# HELP wake_on_demand_job_runs_total Job runs in the stored history by result.",
+            "# TYPE wake_on_demand_job_runs_total counter"]
+    out += [f'wake_on_demand_job_runs_total{{job="{_label(j)}",result="{_label(r)}"}} {n}'
+            for (j, r), n in sorted(counts.get("jobs", {}).items())]
+    if cfg.jobs:
+        out += ["# HELP wake_on_demand_job_running A job is running (1) or not (0).",
+                "# TYPE wake_on_demand_job_running gauge"]
+        out += [f'wake_on_demand_job_running{{job="{_label(k)}"}} {int(state.jobs.running(k))}' for k in cfg.jobs]
+        out += ["# HELP wake_on_demand_job_last_duration_seconds How long the last run of a job took.",
+                "# TYPE wake_on_demand_job_last_duration_seconds gauge"]
+        for k in cfg.jobs:
+            last = state.jobs.last(k) or {}
+            if last.get("finished") and last.get("started"):
+                out.append(f'wake_on_demand_job_last_duration_seconds{{job="{_label(k)}"}} '
+                           f'{last["finished"] - last["started"]:.0f}')
+    if cfg.quarantine:
+        out += ["# HELP wake_on_demand_quarantined_clients Clients that may not wake right now (false wakes).",
+                "# TYPE wake_on_demand_quarantined_clients gauge",
+                f"wake_on_demand_quarantined_clients {len(state.quarantined())}"]
+    disks = [(k, state.smart_result(k)) for k, s in cfg.servers.items() if s.smart]
+    if any(r for _k, r in disks):
+        out += ["# HELP wake_on_demand_disk_healthy Last SMART check of a disk found no problem (1) or a problem (0).",
+                "# TYPE wake_on_demand_disk_healthy gauge"]
+        temps = []
+        for k, r in disks:
+            for d in (r or {}).get("disks") or []:
+                labels = f'server="{_label(k)}",device="{_label(d.get("device", "?"))}"'
+                out.append(f"wake_on_demand_disk_healthy{{{labels}}} {int(not d.get('warnings') and not d.get('error'))}")
+                if isinstance(d.get("temperature"), (int, float)):
+                    temps.append(f"wake_on_demand_disk_temperature_celsius{{{labels}}} {d['temperature']}")
+        if temps:
+            out += ["# HELP wake_on_demand_disk_temperature_celsius Disk temperature at the last SMART check.",
+                    "# TYPE wake_on_demand_disk_temperature_celsius gauge", *temps]
     out += ["# HELP wake_on_demand_keep_awake_seconds Seconds of keep-awake left (0 = off).",
             "# TYPE wake_on_demand_keep_awake_seconds gauge"]
     out += [f'wake_on_demand_keep_awake_seconds{{server="{_label(k)}"}} {state.keep_awake_left(k):.0f}'
@@ -1455,6 +1687,10 @@ def create_app(
             n = events.client_wakes(client_ip(), user_agent, time.time() - 86400)
             if n >= cfg.wake_limit_per_day:
                 reason = f"wake limit {cfg.wake_limit_per_day}/day"
+        if not reason and cfg.quarantine:
+            n, until = state.quarantine_status(client_ip(), user_agent)
+            if until:
+                reason = f"quarantine ({n} false wakes)"
         if reason:
             LOG.info("Wake suppressed for %s (%s, uri=%s)", svc.name, reason, uri or "-")
             events.record_suppressed(svc, host, uri, user_agent, reason)
@@ -1598,9 +1834,13 @@ def create_app(
             return _reply(200, status="up", typical=typical)
         if state.on_battery:
             return _reply(200, status="blocked", reason="on battery (UPS)")
+        source = str(body.get("source") or "request")
+        if source == "request" and state.cfg.quarantine:
+            n, until = state.quarantine_status(str(body.get("client") or ""), str(body.get("user_agent") or ""))
+            if until:
+                return _reply(200, status="blocked", reason=f"quarantine ({n} false wakes)")
         state.note_activity(svc.server)
         trigger = {k: str(body.get(k) or "")[:500] for k in ("host", "path", "user_agent", "client")}
-        source = str(body.get("source") or "request")
         source = source if source in ("request", "dashboard", "check") else "peer"
         trigger["proxy"] = request.remote_addr or ""
         LOG.info("%s asks to wake %s (%s)", name, svc.name, trigger.get("host") or source)
@@ -1657,6 +1897,7 @@ def create_app(
             "last_wake_wh": (last or {}).get("wh"), "last_wake_cost": (last or {}).get("cost"),
             "last_wake_verdict": (last or {}).get("verdict") or None,
             "jobs_running": state.jobs.running_on(key),
+            "disks": smart_mod.summary(state.smart_result(key)) if server.smart else None,
         }
 
     @app.get("/v1/state")
@@ -1768,6 +2009,7 @@ def create_app(
         state.wake_server(server.key, source="hook", client=request.remote_addr or "")
         return _reply(202, status="waking")
 
+    family_mod.register_family(app, state, lambda: automation)
     from dashboard import register_dashboard
     register_dashboard(app, password=dashboard_password)
     return app

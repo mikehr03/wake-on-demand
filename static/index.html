@@ -97,6 +97,8 @@
           <h3>Wake ledger</h3>
           <p class="muted small">Every wake with what it cost until the server slept again, and whether anybody used it. A false wake: woken by a request, but afterwards at most a few real requests (or only the same path again) – usually an app checking in the background.</p>
           <div id="ledgerWeeks" data-dyn></div>
+          <h4>Cost per device</h4>
+          <div id="ledgerClients" data-dyn></div>
           <details><summary class="small">Last wakes</summary><div id="ledgerWakes" data-dyn></div></details>
         </div>
         <div id="charts" data-dyn class="charts"></div>
@@ -189,6 +191,12 @@
               <label>False wake: at most … requests after the wake<input id="falseWakeRequests" type="number" min="0" step="1" placeholder="3, 0 = off"></label>
             </div>
             <p class="muted small">A client is an IP address plus User-Agent. When one wakes the servers more often than this in 24 hours, further wakes from it are suppressed and the overview suggests an ignore rule.</p>
+            <div class="grid4">
+              <label>Quarantine after … false wakes<input id="qAfter" type="number" min="0" step="1" placeholder="0 = off, e.g. 3"></label>
+              <label>within (days)<input id="qDays" type="number" min="1" step="1" placeholder="7"></label>
+              <label>blocked for (hours)<input id="qHours" type="number" min="1" step="1" placeholder="24"></label>
+            </div>
+            <p class="muted small">Quarantine: a client that keeps waking the server for nothing may not wake it for a while. It just gets the sleeping server, nothing breaks. The overview lists blocked clients with a button to release them.</p>
             <label class="check top"><input type="checkbox" id="waitingPage"> Show a waiting page to browsers while a server wakes</label>
             <p class="muted small">Browsers get a page that reloads itself until the service is up, instead of a blank page that loads for minutes. Apps keep the old behaviour (the request is held).</p>
             <div class="grid4">
@@ -203,6 +211,9 @@
             <h3>Proxy names</h3>
             <p class="muted small">Name the reverse proxies that ask wake-on-demand, so the history shows where a request came from. One per line: <code>IP = Name</code></p>
             <textarea id="proxies" rows="3" spellcheck="false" placeholder="10.0.20.2 = DMZ Zoraxy"></textarea>
+            <h4>Client names</h4>
+            <p class="muted small">Names for the devices that wake the servers, used in the cost per device and the quarantine. One per line: IP = Name</p>
+            <textarea id="clientNames" rows="3" spellcheck="false" placeholder="192.168.10.21 = Apple TV Wohnzimmer"></textarea>
             <h4>Exceptions to quiet hours (all servers)</h4>
             <div class="grid2">
               <label>Requests through these proxies still wake<input id="qeProxies" placeholder="192.168.7.67, Zoraxy intern"></label>
@@ -225,8 +236,11 @@
               <label class="check"><input type="checkbox" data-n="on_report"> Weekly / monthly report</label>
               <label class="check"><input type="checkbox" data-n="on_power_cycle"> Power cycled via smart plug</label>
               <label class="check"><input type="checkbox" data-n="on_ups"> UPS on battery</label>
+              <label class="check"><input type="checkbox" data-n="on_job_started"> Job started</label>
               <label class="check"><input type="checkbox" data-n="on_job_done"> Job finished</label>
               <label class="check"><input type="checkbox" data-n="on_job_failed"> Job failed</label>
+              <label class="check"><input type="checkbox" data-n="on_quarantine"> Client quarantined</label>
+              <label class="check"><input type="checkbox" data-n="on_disk_warning"> Disk problem</label>
               <label class="inline">Language
                 <select id="notifyLang"><option value="en">English</option><option value="de">Deutsch</option></select>
               </label>
@@ -236,6 +250,12 @@
               <tbody id="targets" data-dyn></tbody>
             </table>
             <p class="muted small">ntfy: topic URL, e.g. https://ntfy.sh/my-topic · Gotify: server URL + app token · Discord: webhook URL · Webhook: any URL that accepts JSON (e.g. a Home Assistant webhook).</p>
+            <h4>Buttons in ntfy notifications</h4>
+            <div class="grid2">
+              <label>Address of wake-on-demand for your phone<input id="actUrl" placeholder="https://wake.example.com"></label>
+              <label>API token (permission "control")<input id="actToken" type="password" autocomplete="off"></label>
+            </div>
+            <p class="muted small">Optional. ntfy messages then get buttons: keep awake for 2 hours and sleep now (wake, up, not sleeping), cancel (job started) and run again (job failed). The phone calls the API port directly, so it must reach it (VPN, or the forward-auth port behind your proxy). The token is sent to your ntfy server with each message: use a private topic and a token that may only do this.</p>
             <div class="row-wrap">
               <button type="button" id="addTarget" class="ghost">+ Add target</button>
               <button type="button" id="testNotify" class="ghost">Send test notification</button>
@@ -349,6 +369,37 @@
     - sabnzbd: {url: http://192.168.1.20:8080, api_key: KEY, action: pause_pp}
     - sleep"></textarea>
             <p class="muted small">YAML, as under jobs: in config.yaml. Keys shown as ******** stay as they are.</p>
+            <p class="muted small">Cheapest hour: with cheapest, a job runs in the cheapest stretch of a time window, e.g. cheapest: {window: "00:00-06:00", hours: 2}. The prices come from the price sensor (Settings → Energy) – Nord Pool, EPEX Spot, Tibber or Energi Data Service publish the prices of today and tomorrow there. Without prices the job starts when the window begins.</p>
+          </div>
+
+          <div class="card">
+            <h3>Family page</h3>
+            <label class="check"><input type="checkbox" id="famEnabled"> Show a simple status page at /family</label>
+            <p class="muted small">For everyone at home: awake, starting or asleep, and a button to wake. No login, no history, no settings – it only opens from your own networks.</p>
+            <div class="grid4">
+              <label>Title<input id="famTitle" placeholder="Media server"></label>
+              <label>Servers (empty = all)<input id="famServers" placeholder="big"></label>
+              <label>Networks (empty = private ones)<input id="famNetworks" placeholder="192.168.7.0/24, 192.168.10.0/24"></label>
+              <label>Proxy in front of it<input id="famProxies" placeholder="192.168.7.67"></label>
+            </div>
+            <label class="check"><input type="checkbox" id="famAllowWake"> Show the "Wake" button</label>
+            <p class="muted small" id="famLink" data-dyn></p>
+          </div>
+
+          <div class="card">
+            <h3>Config backup to Git</h3>
+            <p class="muted small">Every saved change becomes a commit in a repository of yours (GitHub, Gitea or Forgejo), so you can see who changed what and go back. Tokens and passwords are committed as ******** unless you allow it.</p>
+            <div class="grid4">
+              <label class="span2">Repository<input id="bkRepo" placeholder="https://github.com/you/wake-config"></label>
+              <label>Token (may write to it)<input id="bkToken" type="password" autocomplete="off"></label>
+              <label>Branch<input id="bkBranch" placeholder="main"></label>
+              <label>File<input id="bkPath" placeholder="config.yaml"></label>
+            </div>
+            <label class="check"><input type="checkbox" id="bkSecrets"> Commit tokens and passwords too (only for a private repository)</label>
+            <div class="row-wrap">
+              <button type="button" id="bkNow" class="ghost">Back up now</button>
+              <span id="bkStatus" class="small" data-dyn></span>
+            </div>
           </div>
 
           <div class="card">
@@ -563,6 +614,15 @@
           <tbody></tbody>
         </table>
         <button type="button" class="ghost add-busy">+ Add busy check</button>
+        <h4>Disk check (SMART)</h4>
+        <div class="grid4">
+          <label class="check"><input type="checkbox" data-f="smart.enabled"> Check the disks after a wake</label>
+          <label>Disks (empty = all)<input data-f="smart.devices" placeholder="/dev/sda, /dev/nvme0"></label>
+          <label>At most every (hours)<input data-f="smart.min_hours" type="number" min="0" step="1" placeholder="12"></label>
+          <label class="check"><input type="checkbox" data-f="smart.sudo"> with sudo</label>
+        </div>
+        <p class="muted small">Reads the SMART data over the SSH login of the sleep settings (needs smartmontools on the server) and warns when a disk fails its self-assessment, gets new bad sectors, is worn out or too hot.</p>
+        <div class="row-wrap"><button type="button" class="ghost small check-disks">Check disks now</button><span class="disk-result small"></span></div>
       </details>
       <h4>Services</h4>
       <table class="table services-table">
