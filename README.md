@@ -430,6 +430,11 @@ All new options are off unless configured.
 - **Passkeys** – after a password login, Settings → Passkeys → "Add passkey for this device".
   The login page then offers "Sign in with a passkey". Needs HTTPS (or localhost); behind a
   proxy that changes the host name set `DASHBOARD_ORIGIN=https://wake.example.com`.
+- **Home Assistant integration (HACS)** – add this repository in HACS as a custom
+  repository of type Integration, then Settings → Devices & services → Wake on Demand with
+  the URL of port `8080` and a token with `status` and `control`. Every server becomes a
+  device with status, buttons, switches and keep-awake, without MQTT. Details:
+  [docs/homeassistant/integration.md](docs/homeassistant/integration.md).
 - **Assist sentences** – `docs/homeassistant/assist/`: "Weck Big", "Halte Big zwei Stunden
   wach", "Ist Big wach?" (German and English) for Home Assistant Assist, using the MQTT
   entities.
@@ -550,6 +555,10 @@ save in the dashboard it is rewritten in the `servers:` layout.
 ```bash
 pip install -r requirements.txt pytest
 pytest
+
+# Home Assistant integration
+pip install pytest-homeassistant-custom-component
+pytest -c tests_ha/pytest.ini tests_ha
 ```
 
 Changes per version are listed in [CHANGELOG.md](CHANGELOG.md).

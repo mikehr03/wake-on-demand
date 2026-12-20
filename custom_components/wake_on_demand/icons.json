@@ -1,0 +1,16 @@
+{
+  "entity": {
+    "binary_sensor": {"waking": {"default": "mdi:power-sleep", "state": {"on": "mdi:timer-sand"}},
+                      "in_quiet_hours": {"default": "mdi:weather-night"}},
+    "button": {"wake": {"default": "mdi:power"}, "sleep": {"default": "mdi:power-sleep"}},
+    "number": {"keep_awake": {"default": "mdi:coffee"}},
+    "sensor": {"status": {"default": "mdi:server", "state": {"asleep": "mdi:server-off", "waking": "mdi:timer-sand",
+                                                            "busy": "mdi:server-network"}},
+               "kept_awake_by": {"default": "mdi:information-outline"},
+               "next_wake": {"default": "mdi:alarm"}, "sleep_in": {"default": "mdi:timer-outline"}},
+    "switch": {"auto_sleep": {"default": "mdi:sleep"}, "wake_schedule": {"default": "mdi:calendar-clock"},
+               "quiet_hours": {"default": "mdi:weather-night"}}
+  },
+  "services": {"wake": {"service": "mdi:power"}, "sleep": {"service": "mdi:power-sleep"},
+               "keep_awake": {"service": "mdi:coffee"}}
+}
