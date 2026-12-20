@@ -1,0 +1,36 @@
+name: Home Assistant integration
+
+on:
+  push:
+    branches: [main]
+    paths: ["custom_components/**", "tests_ha/**", "hacs.json", ".github/workflows/homeassistant.yml"]
+  pull_request:
+    paths: ["custom_components/**", "tests_ha/**", "hacs.json", ".github/workflows/homeassistant.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pytest-homeassistant-custom-component
+      - run: pytest -c tests_ha/pytest.ini tests_ha -q
+
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          ignore: brands

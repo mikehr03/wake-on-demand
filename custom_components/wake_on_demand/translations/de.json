@@ -1,0 +1,169 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Wake on Demand",
+        "description": "Adresse des API-Ports (Standard 8080), z. B. http://192.168.1.10:8080. Für Buttons und Schalter braucht es ein Token mit den Rechten status und control.",
+        "data": {
+          "url": "URL",
+          "token": "Token"
+        },
+        "data_description": {
+          "token": "Leer lassen, wenn die App keine Tokens hat; dann geht nur der Status."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Token abgelehnt",
+        "description": "Gib ein neues Token für diese Instanz ein.",
+        "data": {
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Unter dieser Adresse ist kein Wake on Demand ab 1.5 erreichbar.",
+      "invalid_auth": "Das Token wurde abgelehnt."
+    },
+    "abort": {
+      "already_configured": "Diese Instanz ist schon eingerichtet.",
+      "reauth_successful": "Token aktualisiert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Abfrageintervall (Sekunden)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "awake": {
+        "name": "Wach"
+      },
+      "waking": {
+        "name": "Wird geweckt"
+      },
+      "in_quiet_hours": {
+        "name": "Ruhezeit"
+      },
+      "on_battery": {
+        "name": "Akkubetrieb"
+      },
+      "someone_home": {
+        "name": "Jemand zu Hause"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "Wecken"
+      },
+      "sleep": {
+        "name": "Schlafen legen"
+      }
+    },
+    "number": {
+      "keep_awake": {
+        "name": "Wach halten"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "asleep": "Schläft",
+          "waking": "Wird geweckt",
+          "awake": "Wach",
+          "busy": "Beschäftigt"
+        }
+      },
+      "last_wake": {
+        "name": "Zuletzt geweckt"
+      },
+      "last_boot": {
+        "name": "Letzte Bootzeit"
+      },
+      "typical_boot": {
+        "name": "Typische Bootzeit"
+      },
+      "sleep_in": {
+        "name": "Schläft in"
+      },
+      "idle": {
+        "name": "Untätig seit"
+      },
+      "next_wake": {
+        "name": "Nächstes geplantes Wecken"
+      },
+      "keep_awake_until": {
+        "name": "Wach gehalten bis"
+      },
+      "kept_awake_by": {
+        "name": "Wach gehalten durch"
+      },
+      "power": {
+        "name": "Leistung"
+      },
+      "energy_today": {
+        "name": "Energie heute"
+      },
+      "cost_today": {
+        "name": "Kosten heute"
+      }
+    },
+    "switch": {
+      "auto_sleep": {
+        "name": "Auto-Schlaf"
+      },
+      "wake_schedule": {
+        "name": "Weckplan"
+      },
+      "quiet_hours": {
+        "name": "Ruhezeiten"
+      }
+    }
+  },
+  "exceptions": {
+    "not_a_server": {
+      "message": "Dieses Gerät ist kein Wake-on-Demand-Server."
+    }
+  },
+  "services": {
+    "wake": {
+      "name": "Wecken",
+      "description": "Weckt die gewählten Server.",
+      "fields": {
+        "device_id": {
+          "name": "Server",
+          "description": "Zu weckende Server."
+        }
+      }
+    },
+    "sleep": {
+      "name": "Schlafen legen",
+      "description": "Legt die gewählten Server schlafen.",
+      "fields": {
+        "device_id": {
+          "name": "Server",
+          "description": "Server, die schlafen sollen."
+        }
+      }
+    },
+    "keep_awake": {
+      "name": "Wach halten",
+      "description": "Hält Server einige Stunden wach. 0 beendet es, -1 hält sie wach, bis es beendet wird.",
+      "fields": {
+        "device_id": {
+          "name": "Server",
+          "description": "Server"
+        },
+        "hours": {
+          "name": "Stunden",
+          "description": "Wie lange wach halten."
+        }
+      }
+    }
+  }
+}

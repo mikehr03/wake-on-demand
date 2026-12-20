@@ -10,6 +10,7 @@ All notable changes to wake-on-demand. New options are always off until you conf
 - **API tokens with permissions** (`api_tokens:`, Settings → API tokens): create, show once, revoke; scopes `status`, `wake`, `metrics`, `control`, `hook`, `relay`, `peer`. The old `api_token` keeps working.
 - **Integration API**: `GET /v1/state`, `POST /v1/server/<key>/wake|sleep|keep-awake|switch` – used by the new Home Assistant integration.
 - **Webhook** `POST /hook/wake/<server>` for Sonarr, Radarr and scripts; new busy checks `sonarr` and `radarr` (queue).
+- **Home Assistant integration for HACS** (`custom_components/wake_on_demand`): set up in the UI with URL and token, one device per server with status, last wake, boot time, timers, power and cost, buttons wake/sleep, switches, keep-awake and the actions `wake_on_demand.wake`, `.sleep`, `.keep_awake`. Works without MQTT; asks for a new token when the old one is revoked.
 - **Assist sentences** for Home Assistant (`docs/homeassistant/assist/`, German and English).
 
 ### Dashboard

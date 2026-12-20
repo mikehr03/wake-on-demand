@@ -1,0 +1,79 @@
+{
+  "currency": "€",
+  "follows_primary": false,
+  "on_battery": null,
+  "price_per_kwh": 0.31,
+  "servers": {
+    "big": {
+      "awake": true,
+      "busy_reason": null,
+      "can_sleep": true,
+      "cooldown_left": 0,
+      "cost_today": 0.13,
+      "energy_today_kwh": 0.42,
+      "idle_seconds": 120,
+      "in_quiet_hours": false,
+      "ip": "127.0.0.1",
+      "keep_awake_until": null,
+      "kept_awake_by": "Jellyfin: 1 stream",
+      "last_boot_seconds": 41,
+      "last_wake": 1766246400.0,
+      "last_wake_status": "ok",
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "name": "big",
+      "next_wake": null,
+      "services": {
+        "jf": {
+          "name": "jf",
+          "up": true
+        }
+      },
+      "sleep_in": 780,
+      "switches": {
+        "auto_sleep": true,
+        "quiet_hours": true,
+        "wake_schedule": true
+      },
+      "typical_boot_seconds": 38,
+      "waking": false,
+      "watts": 32.5
+    },
+    "nas": {
+      "awake": false,
+      "busy_reason": null,
+      "can_sleep": false,
+      "cooldown_left": 0,
+      "cost_today": null,
+      "energy_today_kwh": null,
+      "idle_seconds": 0,
+      "in_quiet_hours": false,
+      "ip": "127.0.0.2",
+      "keep_awake_until": null,
+      "kept_awake_by": null,
+      "last_boot_seconds": null,
+      "last_wake": null,
+      "last_wake_status": null,
+      "mac": "11:22:33:44:55:66",
+      "name": "nas",
+      "next_wake": null,
+      "services": {
+        "smb": {
+          "name": "smb",
+          "up": false
+        }
+      },
+      "sleep_in": null,
+      "switches": {
+        "auto_sleep": true,
+        "quiet_hours": true,
+        "wake_schedule": true
+      },
+      "typical_boot_seconds": null,
+      "waking": false,
+      "watts": null
+    }
+  },
+  "someone_home": null,
+  "status": "ok",
+  "version": "1.5.0"
+}
