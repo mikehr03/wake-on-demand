@@ -58,6 +58,9 @@ servers:
     #   - type: homeassistant
     #     entity_id: binary_sensor.nas_backup
     #     state: "on"
+    #   - type: sonarr              # downloads in the queue / being imported (also: radarr)
+    #     url: http://192.168.1.50:8989
+    #     api_key: "..."
     # power_sensor: sensor.media_power   # HA power sensor (W/kW): energy, costs, savings
     # awake_above_watts: 25         # also counts as awake above this (e.g. while booting)
     # calendar:                     # HA calendar: wake before events, keep awake until they end
@@ -104,6 +107,10 @@ forward_auth:
   ignore_wake_user_agents: []
   # Browsers get a self-reloading "waking up…" page instead of a long blank load.
   waiting_page: true
+  # Own title, text and logo for that page; {service} and {server} are replaced.
+  # waiting_page_title: "{server} is starting"
+  # waiting_page_text: "The film starts in a moment."
+  # waiting_page_logo: https://example.com/logo.png
   # A client (IP + User-Agent) may wake the servers at most this often in 24 h; 0 = no limit.
   # wake_limit_per_day: 10
   # Default exceptions to quiet hours for every server without its own quiet_hours_except.
@@ -182,6 +189,32 @@ forward_auth:
 # history:
 #   retention_days: 90           # 0 = forever
 #   max_size_mb: 50              # 0 = no size limit
+
+# Optional: named tokens with only the permissions they need, revocable one by one
+# (Settings → API tokens creates them for you). Scopes: status, wake, metrics,
+# control (wake/sleep/switches via /v1, e.g. the HACS integration), hook
+# (/hook/wake/<server> for Sonarr/Radarr), relay, peer (a second instance).
+# api_tokens:
+#   homeassistant: {token: "at least 16 characters", scopes: [status, control]}
+#   prometheus: {token: "…", scopes: [metrics]}
+#   dmz: {token: "…", scopes: [peer]}
+
+# Optional: this instance follows another one (e.g. this one next to the DMZ proxy).
+# The leading instance sends the packets, keeps the cooldown and writes the history;
+# sleeping, schedules, calendar, backups, presence, UPS and reports only run there.
+# If it can't be reached, this instance wakes on its own.
+# primary:
+#   url: http://192.168.7.10:8080     # API port of the leading instance
+#   token: "…"                        # a token there with scope peer
+#   name: dmz                         # shown in its history and self-check
+
+# Optional: SSO groups (DASHBOARD_ADMIN_GROUPS) that may only see and use these servers.
+# dashboard:
+#   group_servers:
+#     family: [media]
+
+# Optional: show a hint on the overview when a new release is on GitHub (twice a day).
+# update_check: true
 
 # Optional: protects /check/<service> and /status.
 # Can also be set via the WAKE_API_TOKEN environment variable (preferred).

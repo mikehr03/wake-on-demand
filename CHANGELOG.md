@@ -2,7 +2,25 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
-## Unreleased
+## 1.5.0 – unreleased
+
+### Two instances and integrations
+
+- **Two instances, one history** (`primary:`): a second wake-on-demand (e.g. next to the DMZ proxy) asks the leading one to wake – one cooldown, one history, no double wakes. Activity is reported back so auto-sleep sees it; sleeping, schedules, calendar, backups, presence, UPS and reports only run on the leading instance. Falls back to waking on its own when the leading one is down.
+- **API tokens with permissions** (`api_tokens:`, Settings → API tokens): create, show once, revoke; scopes `status`, `wake`, `metrics`, `control`, `hook`, `relay`, `peer`. The old `api_token` keeps working.
+- **Integration API**: `GET /v1/state`, `POST /v1/server/<key>/wake|sleep|keep-awake|switch` – used by the new Home Assistant integration.
+- **Webhook** `POST /hook/wake/<server>` for Sonarr, Radarr and scripts; new busy checks `sonarr` and `radarr` (queue).
+- **Assist sentences** for Home Assistant (`docs/homeassistant/assist/`, German and English).
+
+### Dashboard
+
+- **Backup** of config and history as one file, and restore.
+- **Update hint** when a newer release is on GitHub (`update_check: true`).
+- **Suggested scheduled wakes** from the wakes of the last 4 weeks, added with one click.
+- **Waiting page**: progress and remaining time from the median boot time, own title, text and logo.
+- **Notes on days**, shown in the day timeline and as markers in the daily charts.
+- **Rights per server** for SSO groups (`dashboard.group_servers`).
+- **Passkey login** (Face ID, Touch ID, Windows Hello, security keys); new dependency `webauthn`.
 
 - **Exceptions to quiet hours** (`quiet_hours_except`, per server or under `forward_auth`): requests through the internal proxy or from your own networks still wake the server, so quiet hours only apply from outside. Editable in the server form and under Settings → Proxy names.
 

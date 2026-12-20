@@ -208,3 +208,19 @@ details.pr4 > summary { font-weight: 600; cursor: pointer; }
 .live.on { background: var(--ok); }
 .dot.offline { background: var(--muted); }
 .chart.timeline .lane-name { font-size: 12px; fill: var(--text); }
+
+/* 1.5: notes, suggestions, tokens */
+.chart .note-line { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; }
+.chart .note-dot { fill: var(--warn); }
+.tip-note { margin-top: 4px; color: var(--warn); }
+.notes { margin-top: 8px; }
+.note { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; }
+.note-icon { color: var(--warn); }
+.note-add input { flex: 1; min-width: 200px; }
+.notice.suggest { display: block; border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.inline-actions { margin: 0; }
+.token-value { user-select: all; word-break: break-all; padding: 2px 6px; border-radius: 4px; background: var(--bg); }
+#tokenScopes .check { margin: 0; }
+.sugg-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.row-wrap > input, .row-wrap > select { width: auto; }
+.note-add > input, #passkeyName { flex: 1; min-width: 200px; max-width: 420px; }

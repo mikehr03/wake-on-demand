@@ -1,0 +1,43 @@
+# Sätze für Home Assistant Assist (Sprache: Deutsch).
+# Kopieren nach <HA-Config>/custom_sentences/de/wake_on_demand.yaml und die Liste
+# "wod_server" unten anpassen: "in" = wie du den Server nennst, "out" = sein Key.
+# Dazu gehört intent_script aus docs/homeassistant/assist/wake_on_demand_assist.yaml.
+language: "de"
+intents:
+  WodWake:
+    data:
+      - sentences:
+          - "(weck|wecke|starte|start) [den|die|das] {wod_server} [auf]"
+          - "(mach|schalte) [den|die|das] {wod_server} an"
+  WodSleep:
+    data:
+      - sentences:
+          - "(leg|lege) [den|die|das] {wod_server} schlafen"
+          - "schick [den|die|das] {wod_server} (schlafen|in den Ruhezustand)"
+  WodKeepAwake:
+    data:
+      - sentences:
+          - "halte [den|die|das] {wod_server} {wod_hours} Stunde[n] wach"
+          - "[den|die|das] {wod_server} {wod_hours} Stunde[n] wach halten"
+  WodKeepAwakeOff:
+    data:
+      - sentences:
+          - "[den|die|das] {wod_server} nicht mehr wach halten"
+          - "(beende|stopp) wach halten [für|von] [den|die|das] {wod_server}"
+  WodStatus:
+    data:
+      - sentences:
+          - "(ist|läuft) [der|die|das] {wod_server} (wach|an)"
+          - "schläft [der|die|das] {wod_server}"
+          - "wie geht es [dem] {wod_server}"
+lists:
+  wod_server:
+    values:
+      - in: "Big"
+        out: "big"
+      - in: "(NAS|Speicher)"
+        out: "nas"
+  wod_hours:
+    range:
+      from: 1
+      to: 24

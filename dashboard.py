@@ -36,7 +36,10 @@ from flask import Blueprint, Flask, Response, jsonify, request, send_from_direct
 import app as core
 import history
 import notify
+import passkey
 import power
+import tokens as tokens_mod
+import updates
 
 LOG = logging.getLogger("wake-on-demand")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -78,6 +81,7 @@ def config_for_editing(raw: dict) -> dict:
     """Canonical layout with every hostname moved next to its service."""
     data = copy.deepcopy(core.to_canonical(raw))
     data.pop("api_token", None)
+    data.pop("api_tokens", None)      # managed under Settings → API tokens, never sent to the form
     servers = data.get("servers") or {}
     by_service: dict[str, dict] = {}
     for server in servers.values():
@@ -127,6 +131,19 @@ def config_for_editing(raw: dict) -> dict:
     fwd.setdefault("ignore_wake_user_agents", [])
     fwd.setdefault("waiting_page", True)
     fwd.setdefault("wake_limit_per_day", 0)
+    for k in ("waiting_page_title", "waiting_page_text", "waiting_page_logo"):
+        fwd.setdefault(k, "")
+    data["update_check"] = bool(data.get("update_check", False))
+    prim = data.get("primary") or {}
+    if isinstance(prim, str):
+        prim = {"url": prim}
+    data["primary"] = {"url": prim.get("url", ""), "token": MASK if prim.get("token") else "",
+                       "name": prim.get("name", "")}
+    dash = dict(data.get("dashboard") or {})
+    groups = dash.get("group_servers") or {}
+    dash["group_servers"] = {str(g): (_as_list(v) if not isinstance(v, str) else [k for k in re.split(r"[,\s]+", v) if k])
+                             for g, v in (groups.items() if isinstance(groups, dict) else [])}
+    data["dashboard"] = dash
     fwd["quiet_hours_except"] = _quiet_except_for_editing(fwd.get("quiet_hours_except"))
     data["proxies"] = dict(data.get("proxies") or {})
     n = dict(data.get("notifications") or {})
@@ -174,7 +191,7 @@ def config_for_editing(raw: dict) -> dict:
 def _restore_secrets(data: dict, previous: dict) -> dict:
     """Masked secrets from the form are replaced with the values on disk."""
     data = copy.deepcopy(data)
-    for section, key in (("homeassistant", "token"), ("mqtt", "password")):
+    for section, key in (("homeassistant", "token"), ("mqtt", "password"), ("primary", "token")):
         sec = data.get(section)
         if isinstance(sec, dict) and sec.get(key) == MASK:
             sec[key] = (previous.get(section) or {}).get(key, "")
@@ -252,7 +269,8 @@ def _clean_server(s: dict) -> dict:
     for c in server.pop("busy_checks", None) or []:
         if isinstance(c, dict) and c.get("type"):
             keep = {"jellyfin": ("url", "api_key", "include_paused"), "command": ("command",),
-                    "homeassistant": ("entity_id", "state")}.get(c["type"], ())
+                    "homeassistant": ("entity_id", "state"), "sonarr": ("url", "api_key"),
+                    "radarr": ("url", "api_key")}.get(c["type"], ())
             item = {"type": c["type"], **{k: c[k] for k in keep if c.get(k) not in (None, "")}}
             if item.get("include_paused") is True:
                 item.pop("include_paused")
@@ -300,6 +318,21 @@ def _clean_for_file(data: dict) -> dict:
         out["forward_auth"]["quiet_hours_except"] = qe
     if int(float(fwd.get("wake_limit_per_day") or 0)) > 0:
         out["forward_auth"]["wake_limit_per_day"] = int(float(fwd["wake_limit_per_day"]))
+    for k in ("waiting_page_title", "waiting_page_text", "waiting_page_logo"):
+        if str(fwd.get(k) or "").strip():
+            out["forward_auth"][k] = str(fwd[k]).strip()
+    if data.get("update_check"):
+        out["update_check"] = True
+    prim = data.get("primary") or {}
+    if isinstance(prim, dict) and str(prim.get("url") or "").strip():
+        out["primary"] = {k: str(prim[k]).strip() for k in ("url", "token", "name") if str(prim.get(k) or "").strip()}
+    groups = {str(g).strip(): _as_list(v) if not isinstance(v, str) else [k for k in re.split(r"[,\s]+", v) if k]
+              for g, v in ((data.get("dashboard") or {}).get("group_servers") or {}).items() if str(g).strip()}
+    groups = {g: v for g, v in groups.items() if v}
+    if groups:
+        out["dashboard"] = {"group_servers": groups}
+    if data.get("api_tokens"):
+        out["api_tokens"] = data["api_tokens"]
     proxies = {str(k).strip(): str(v).strip() for k, v in (data.get("proxies") or {}).items() if str(k).strip()}
     if proxies:
         out["proxies"] = proxies
@@ -371,9 +404,12 @@ def _clean_for_file(data: dict) -> dict:
 
 
 def write_config(path: Path, data: dict, previous_raw: dict) -> None:
+    keep_tokens = "api_tokens" not in data
     data = _clean_for_file(data)
     if previous_raw.get("api_token"):
         data["api_token"] = previous_raw["api_token"]
+    if keep_tokens and previous_raw.get("api_tokens"):
+        data["api_tokens"] = previous_raw["api_tokens"]
     text = ("# wake-on-demand config – written by the dashboard.\n"
             "# See config.example.yaml for all options.\n\n"
             + yaml.safe_dump(data, sort_keys=False, allow_unicode=True, default_flow_style=False))
@@ -521,7 +557,10 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     admin_only = {"get_config", "put_config", "get_raw", "put_raw", "test_server", "test_notify",
                   "test_homeassistant", "test_mqtt", "add_ignore", "history_clear", "history_info",
                   "list_events", "list_logs", "config_versions", "config_version", "config_restore",
-                  "export_events", "export_daily", "report_now", "set_switch", "diagnose", "test_sleep"}
+                  "export_events", "export_daily", "report_now", "set_switch", "diagnose", "test_sleep",
+                  "backup", "restore", "list_tokens", "create_token", "delete_token", "list_passkeys",
+                  "passkey_register_options", "passkey_register", "delete_passkey", "add_note", "delete_note",
+                  "apply_suggestion", "dismiss_suggestion", "check_update"}
     streams = {"n": 0}
     streams_lock = threading.Lock()
     MAX_STREAMS = 8
@@ -541,6 +580,21 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     def audit(action: str, server: str = "", detail: str = "") -> None:
         state.audit(current_user(), action, server, detail)
 
+    def allowed_servers() -> set[str] | None:
+        """Servers this user may see and use; None = all. Only SSO users with a mapped group are limited."""
+        if role() == "admin":
+            return None
+        mapping = state.cfg.group_servers
+        if not mapping:
+            return None
+        groups = sso._groups(request)
+        hits = [set(mapping[g]) for g in groups if g in mapping]
+        return set().union(*hits) if hits else None
+
+    def may_use(server_key: str) -> bool:
+        allowed = allowed_servers()
+        return allowed is None or server_key in allowed
+
     @bp.before_request
     def guard():
         if request.endpoint in ("dashboard.index", "dashboard.asset", "dashboard.manifest",
@@ -550,12 +604,16 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             return err(503, "Dashboard disabled – set DASHBOARD_PASSWORD to enable it.")
         if request.method not in ("GET", "HEAD") and request.headers.get(CSRF_HEADER) != CSRF_VALUE:
             return err(403, "Missing request header")
-        if request.endpoint in ("dashboard.login", "dashboard.session_info"):
+        if request.endpoint in ("dashboard.login", "dashboard.session_info", "dashboard.passkey_login_options",
+                                "dashboard.passkey_login"):
             return None
         if not session.get("auth") and not sso.user(request):
             return err(401, "Login required")
         if (request.endpoint or "").split(".")[-1] in admin_only and role() != "admin":
             return err(403, "Only admins can do this")
+        key = (request.view_args or {}).get("key")
+        if key and not may_use(str(key).lower()):
+            return err(403, "You may not use this server")
         return None
 
     # -- pages -------------------------------------------------------------- #
@@ -587,6 +645,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         user = sso.user(request)
         return jsonify(ok=True, authenticated=bool(session.get("auth") or user),
                        enabled=bool(password or sso.enabled), password=bool(password),
+                       passkeys=bool(password and events.passkeys()),
                        sso=bool(user), user=user or "", logout_url=sso.logout_url if user else "",
                        role=role() if (session.get("auth") or user) else "")
 
@@ -632,7 +691,10 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         for host, key in cfg.host_service_map.items():
             hosts.setdefault(key, []).append(host)
         servers = []
+        allowed = allowed_servers()
         for skey, server in cfg.servers.items():
+            if allowed is not None and skey not in allowed:
+                continue
             w = wakers[skey]
             services = [
                 {"key": k, "name": s.name, "port": s.port, "hosts": sorted(hosts.get(k, [])),
@@ -676,6 +738,9 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                        wake_limit={"per_day": cfg.wake_limit_per_day, "clients": limited},
                        history_persistent=events.persistent,
                        config_writable=_config_writable(),
+                       update=updates.info(events, cfg.update_check) if role() == "admin" else None,
+                       primary=state.peer.info(cfg.primary),
+                       suggestions=suggestions() if role() == "admin" else [],
                        mqtt={"enabled": bool(cfg.mqtt and cfg.mqtt.enabled),
                              "connected": bool(mq and mq.connected)})
 
@@ -733,9 +798,22 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             automation().mqtt.publish_server(server.key)
         return jsonify(ok=True)
 
+    def _limit(data: dict, keys: tuple) -> None:
+        allowed = allowed_servers()
+        if allowed is None:
+            return
+        for k in keys:
+            if isinstance(data.get(k), dict):
+                data[k] = {s: v for s, v in data[k].items() if s in allowed}
+        if "clients" in data:
+            data["clients"] = []
+
     @bp.get("/api/charts")
     def charts():
         data = events.charts(request.args.get("days", 30, type=int))
+        _limit(data, ("servers", "energy"))
+        data["notes"] = [n for n in events.notes(data["days"][0] if data.get("days") else "", "9999")
+                         if not n["server"] or may_use(n["server"])]
         names = {k: s.name for k, s in state.cfg.servers.items()}
         data["names"] = {k: names.get(k, k) for k in set(data["servers"]) | set(data["energy"])}
         data["price_per_kwh"], data["currency"] = state.cfg.price_per_kwh, state.cfg.currency
@@ -814,6 +892,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         svc = cfg.services.get(service_key.lower())
         if not svc:
             return err(404, "Unknown service")
+        if not may_use(svc.server):
+            return err(403, "You may not use this server")
         LOG.info("Dashboard wake for %s", svc.name)
         audit("wake", svc.server, svc.name)
 
@@ -837,6 +917,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                             "to edit it here.")
         previous = _read_raw()
         data = _restore_secrets(data, previous)
+        if "api_tokens" not in data and previous.get("api_tokens"):
+            data["api_tokens"] = previous["api_tokens"]
         try:
             cfg = core.parse_config(_clean_for_file(data) | (
                 {"api_token": previous["api_token"]} if previous.get("api_token") else {}),
@@ -1190,6 +1272,27 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 f"{cfg.mqtt.host}" + ("" if mq and mq.connected else " – not connected"))
         if cfg.notifications.targets:
             add("app", "Notifications", "ok", f"{len(cfg.notifications.targets)} target(s)")
+        if cfg.primary:
+            try:
+                st = state.peer.status(cfg.primary)
+                known = st.get("servers") or {}
+                missing = [k for k in cfg.servers if k not in known]
+                add("Instances", "Primary", "ok" if not missing else "warn",
+                    f"{cfg.primary.url} (version {st.get('version', '?')})" + (
+                        f" – unknown there: {', '.join(missing)} (these are woken from here)" if missing else ""))
+            except Exception as e:  # noqa: BLE001
+                add("Instances", "Primary", "error", f"{cfg.primary.url}: {e} – this instance wakes on its own")
+        for key in [r for r in events.kv_keys("peer_seen:")]:
+            try:
+                seen = json.loads(events.kv_get(key, "{}"))
+            except ValueError:
+                continue
+            age = time.time() - float(seen.get("ts") or 0)
+            add("Instances", f"Follower {key.split(':', 1)[1]}", "ok" if age < 86400 else "warn",
+                f"{seen.get('ip', '')}, last contact {round(age / 60)} min ago")
+        if cfg.api_tokens:
+            add("app", "API tokens", "ok", ", ".join(f"{t.name} ({', '.join(sorted(t.scopes))})"
+                                                     for t in cfg.api_tokens))
         worst = "error" if any(c["status"] == "error" for c in checks) else \
             "warn" if any(c["status"] == "warn" for c in checks) else "ok"
         return jsonify(ok=True, status=worst, checks=checks)
@@ -1206,6 +1309,11 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             return err(400, "day must be YYYY-MM-DD")
         names = {k: s.name for k, s in state.cfg.servers.items()}
         data["names"] = names
+        _limit(data, ("intervals",))
+        allowed = allowed_servers()
+        if allowed is not None:
+            data["events"] = [ev for ev in data["events"] if ev["server"] in allowed]
+        data["notes"] = [n for n in events.notes(day, day) if not n["server"] or may_use(n["server"])]
         if role() != "admin":
             for ev in data["events"]:
                 ev["client"] = ""
@@ -1215,6 +1323,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     def trends():
         months = max(2, min(request.args.get("months", 12, type=int), 36))
         data = events.trends(months)
+        _limit(data, ("servers",))
         data["names"] = {k: s.name for k, s in state.cfg.servers.items()}
         return jsonify(ok=True, **data)
 
@@ -1257,6 +1366,312 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
 
         return Response(gen(), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # -- backup and restore ------------------------------------------------------------ #
+    @bp.get("/api/backup")
+    def backup():
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("config.yaml", _current_text())
+            z.writestr("history.sqlite", events.backup_bytes())
+            z.writestr("backup.json", json.dumps({"app": "wake-on-demand", "version": updates.current(),
+                                                  "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}))
+        audit("backup")
+        LOG.info("Dashboard: backup downloaded")
+        return Response(buf.getvalue(), mimetype="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="wake-on-demand-backup-{time.strftime("%Y%m%d-%H%M")}.zip"'})
+
+    @bp.post("/api/restore")
+    def restore():
+        import zipfile
+        upload = request.files.get("file")
+        if not upload:
+            return err(400, "Choose a backup file (.zip)")
+        what = request.form.get("what", "all")
+        try:
+            with zipfile.ZipFile(io.BytesIO(upload.read(200 * 1024 * 1024))) as z:
+                names = set(z.namelist())
+                if "backup.json" not in names:
+                    return err(400, "This is not a wake-on-demand backup")
+                text = z.read("config.yaml").decode("utf-8") if "config.yaml" in names else ""
+                db = z.read("history.sqlite") if "history.sqlite" in names else b""
+        except (zipfile.BadZipFile, KeyError, UnicodeDecodeError):
+            return err(400, "The file is not a valid backup (.zip)")
+        restored = []
+        if text and what in ("all", "config"):
+            if not _config_writable():
+                return err(409, "The config file is read-only. Mount it writable (without :ro) to restore it.")
+            try:
+                cfg = core.parse_config(yaml.safe_load(text), env_token=os.environ.get("WAKE_API_TOKEN"))
+            except (core.ConfigError, yaml.YAMLError) as e:
+                return err(400, f"The config in this backup is not valid: {e}")
+        if db and what in ("all", "history"):
+            try:
+                events.restore_bytes(db)
+            except (ValueError, Exception) as e:  # noqa: BLE001 - sqlite errors
+                return err(400, f"The history in this backup cannot be restored: {e}")
+            restored.append("history")
+        if text and what in ("all", "config"):
+            _version_before()
+            with open(state.config_path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            _version_after("restored backup")
+            state.apply(cfg)
+            events.record_config("restored backup")
+            restored.append("config")
+        audit("restore", "", ", ".join(restored))
+        LOG.info("Dashboard: backup restored (%s)", ", ".join(restored) or "nothing")
+        return jsonify(ok=True, restored=restored)
+
+    # -- API tokens ------------------------------------------------------------------------ #
+    def _raw_tokens() -> dict:
+        raw = _read_raw_or_empty().get("api_tokens") or {}
+        return dict(raw) if isinstance(raw, dict) else {}
+
+    def _save_tokens(new: dict, detail: str):
+        if not _config_writable():
+            return err(409, "The config file is read-only. Mount it writable (without :ro) to manage tokens.")
+        data = config_for_editing(_read_raw())
+        data["api_tokens"] = new
+        return _save(data, detail)
+
+    @bp.get("/api/tokens")
+    def list_tokens():
+        out = []
+        for t in state.cfg.api_tokens:
+            used = events.kv_get(f"token_used:{t.name}", "")
+            out.append({"name": t.name, "scopes": sorted(t.scopes), "hint": t.token[:4] + "…",
+                        "last_used": float(used) if used else None})
+        return jsonify(ok=True, tokens=out, scopes=list(tokens_mod.SCOPES), legacy=bool(state.cfg.api_token))
+
+    @bp.post("/api/tokens")
+    def create_token():
+        body = request.get_json(silent=True) or {}
+        name = str(body.get("name") or "").strip()
+        scopes = [s for s in body.get("scopes") or [] if s in tokens_mod.SCOPES]
+        current = _raw_tokens()
+        if not name or name in current:
+            return err(400, "Choose a new, unique name")
+        if not scopes:
+            return err(400, "Choose at least one permission")
+        value = tokens_mod.new_token()
+        current[name] = {"token": value, "scopes": scopes}
+        res = _save_tokens(current, f"token {name} added")
+        if isinstance(res, tuple) and res[1] >= 400:
+            return res
+        audit("token_add", "", f"{name} ({', '.join(scopes)})")
+        return jsonify(ok=True, name=name, token=value)
+
+    @bp.delete("/api/tokens/<name>")
+    def delete_token(name: str):
+        current = _raw_tokens()
+        if name not in current:
+            return err(404, "Unknown token")
+        current.pop(name)
+        res = _save_tokens(current, f"token {name} revoked")
+        if isinstance(res, tuple) and res[1] >= 400:
+            return res
+        audit("token_revoke", "", name)
+        return jsonify(ok=True)
+
+    # -- notes on days ---------------------------------------------------------------------- #
+    @bp.post("/api/notes")
+    def add_note():
+        body = request.get_json(silent=True) or {}
+        text, day = str(body.get("text") or "").strip(), str(body.get("day") or time.strftime("%Y-%m-%d"))
+        server = str(body.get("server") or "").lower()
+        if not text:
+            return err(400, "Write a short note")
+        if server and server not in state.cfg.servers:
+            return err(400, "Unknown server")
+        try:
+            note_id = events.add_note(day, text, server, current_user())
+        except ValueError:
+            return err(400, "day must be YYYY-MM-DD")
+        audit("note", server, f"{day}: {text[:80]}")
+        return jsonify(ok=True, id=note_id)
+
+    @bp.get("/api/notes")
+    def list_notes():
+        notes = [n for n in events.notes() if not n["server"] or may_use(n["server"])]
+        return jsonify(ok=True, notes=notes)
+
+    @bp.delete("/api/notes/<int:note_id>")
+    def delete_note(note_id: int):
+        if not events.delete_note(note_id):
+            return err(404, "Unknown note")
+        audit("note_delete", "", str(note_id))
+        return jsonify(ok=True)
+
+    # -- suggested scheduled wakes ------------------------------------------------------------ #
+    def suggestions() -> list[dict]:
+        import timeplan
+        cfg = state.cfg
+        if cfg.primary:
+            return []
+        try:
+            dismissed = set(json.loads(events.kv_get("suggest:dismissed", "[]") or "[]"))
+        except ValueError:
+            dismissed = set()
+        slots: dict[tuple, dict[int, int]] = {}
+        for server, wday, week, minute in events.wake_pattern(4):
+            if server in cfg.servers:
+                slots.setdefault((server, wday, minute // 60), {}).setdefault(week, minute)
+        per_server: dict[str, list[tuple[int, int, int]]] = {}
+        for (server, wday, _hour), weeks in slots.items():
+            if len(weeks) < 3:
+                continue
+            mins = sorted(weeks.values())
+            median = mins[len(mins) // 2]
+            srv = cfg.servers[server]
+            if any(wday in p.days and 0 <= mins[0] - p.minute <= 60 for p in srv.wake_schedule):
+                continue   # already scheduled shortly before
+            per_server.setdefault(server, []).append((median, wday, len(weeks)))
+        out = []
+        for server, items in sorted(per_server.items()):
+            # Similar times on different days become one suggestion ("mon-fri 18:55").
+            clusters: list[list[tuple[int, int, int]]] = []
+            for item in sorted(items):
+                if clusters and item[0] - clusters[-1][0][0] <= 20:
+                    clusters[-1].append(item)
+                else:
+                    clusters.append([item])
+            for cl in clusters:
+                usual = sorted(m for m, _, _ in cl)[len(cl) // 2]
+                at = max(0, (cl[0][0] - 10) // 5 * 5)
+                point = str(timeplan.Point(frozenset(d for _, d, _ in cl), at))
+                if f"{server}|{point}" in dismissed:
+                    continue
+                out.append({"server": server, "name": cfg.servers[server].name, "point": point,
+                            "usual": f"{usual // 60:02d}:{usual % 60:02d}", "weeks": min(w for _, _, w in cl)})
+        return out
+
+    @bp.get("/api/suggestions")
+    def list_suggestions():
+        return jsonify(ok=True, suggestions=suggestions() if role() == "admin" else [])
+
+    @bp.post("/api/suggestions/apply")
+    def apply_suggestion():
+        body = request.get_json(silent=True) or {}
+        server, point = str(body.get("server") or "").lower(), str(body.get("point") or "").strip()
+        try:
+            data = config_for_editing(_read_raw())
+        except core.ConfigError as e:
+            return err(500, str(e))
+        srv = (data.get("servers") or {}).get(server)
+        if srv is None or not point:
+            return err(400, "Unknown server")
+        if point not in srv["wake_schedule"]:
+            srv["wake_schedule"].append(point)
+        return _save(data, f"scheduled wake {point} for {server} (suggested)")
+
+    @bp.post("/api/suggestions/dismiss")
+    def dismiss_suggestion():
+        body = request.get_json(silent=True) or {}
+        try:
+            dismissed = json.loads(events.kv_get("suggest:dismissed", "[]") or "[]")
+        except ValueError:
+            dismissed = []
+        dismissed.append(f"{str(body.get('server') or '').lower()}|{str(body.get('point') or '').strip()}")
+        events.kv_set("suggest:dismissed", json.dumps(dismissed[-200:]))
+        return jsonify(ok=True)
+
+    @bp.post("/api/update/check")
+    def check_update():
+        events.kv_set("update:checked", "0")
+        updates.maybe_check(events, wait=True)
+        return jsonify(ok=True, update=updates.info(events, True))
+
+    # -- passkeys ---------------------------------------------------------------------------- #
+    def _passkey_login_allowed() -> bool:
+        return bool(password)
+
+    @bp.get("/api/passkeys")
+    def list_passkeys():
+        return jsonify(ok=True, passkeys=[{"id": p["id"], "name": p["name"], "created": p["created"],
+                                           "last_used": p["last_used"]} for p in events.passkeys()],
+                       available=bool(password), origin=passkey.origin_of(request)[0])
+
+    @bp.post("/api/passkeys/register/options")
+    def passkey_register_options():
+        if not session.get("auth"):
+            return err(403, "Sign in with the password first")
+        try:
+            options, challenge = passkey.registration_options(request, events.passkeys())
+        except passkey.PasskeyError as e:
+            return err(501, str(e))
+        session["passkey_challenge"] = challenge.hex()
+        return Response(options, mimetype="application/json")
+
+    @bp.post("/api/passkeys/register")
+    def passkey_register():
+        if not session.get("auth"):
+            return err(403, "Sign in with the password first")
+        body = request.get_json(silent=True) or {}
+        challenge = bytes.fromhex(session.pop("passkey_challenge", "") or "")
+        if not challenge:
+            return err(400, "Start again (the request has expired)")
+        try:
+            cred_id, public_key, count = passkey.verify_registration(request, body.get("credential") or {}, challenge)
+        except passkey.PasskeyError as e:
+            return err(400, str(e))
+        name = str(body.get("name") or "").strip() or "Passkey"
+        events.add_passkey(cred_id, public_key, count, name)
+        audit("passkey_add", "", name)
+        LOG.info("Dashboard: passkey '%s' added", name)
+        return jsonify(ok=True)
+
+    @bp.delete("/api/passkeys/<cred_id>")
+    def delete_passkey(cred_id: str):
+        if not events.delete_passkey(cred_id):
+            return err(404, "Unknown passkey")
+        audit("passkey_delete", "", cred_id[:12])
+        return jsonify(ok=True)
+
+    @bp.post("/api/passkey/options")
+    def passkey_login_options():
+        keys = events.passkeys()
+        if not _passkey_login_allowed() or not keys:
+            return err(404, "No passkey set up")
+        try:
+            options, challenge = passkey.authentication_options(request, keys)
+        except passkey.PasskeyError as e:
+            return err(501, str(e))
+        session["passkey_login"] = challenge.hex()
+        return Response(options, mimetype="application/json")
+
+    @bp.post("/api/passkey/login")
+    def passkey_login():
+        ip = request.remote_addr or "?"
+        now = time.time()
+        with fail_lock:
+            recent = [t for t in failures.get(ip, []) if now - t < LOGIN_WINDOW]
+            failures[ip] = recent
+            if len(recent) >= LOGIN_MAX_FAILURES:
+                return err(429, "Too many attempts – try again in a few minutes.")
+        if not _passkey_login_allowed():
+            return err(404, "No passkey set up")
+        credential = (request.get_json(silent=True) or {}).get("credential") or {}
+        challenge = bytes.fromhex(session.pop("passkey_login", "") or "")
+        stored = next((p for p in events.passkeys() if p["id"] == credential.get("id")), None)
+        if not challenge or not stored:
+            with fail_lock:
+                failures.setdefault(ip, []).append(now)
+            return err(401, "Unknown passkey")
+        try:
+            count = passkey.verify_authentication(request, credential, challenge, stored)
+        except passkey.PasskeyError as e:
+            with fail_lock:
+                failures.setdefault(ip, []).append(now)
+            LOG.warning("Failed passkey login from %s", ip)
+            return err(401, str(e))
+        events.use_passkey(stored["id"], count)
+        session.clear()
+        session["auth"] = True
+        session.permanent = True
+        LOG.info("Dashboard login with passkey '%s' from %s", stored["name"], ip)
+        return jsonify(ok=True)
 
     @bp.errorhandler(404)
     def not_found(_e):

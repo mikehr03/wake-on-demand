@@ -1,0 +1,53 @@
+# What happens when Assist recognises one of the sentences in custom_sentences/.
+# Works with the MQTT entities (mqtt: in the wake-on-demand config) – they are
+# named button.wod_<key>_wake, button.wod_<key>_sleep, number.wod_<key>_keep_awake
+# and sensor.wod_<key>_status.
+#
+# Install as a package: put this file in <HA config>/packages/ and add once
+#   homeassistant:
+#     packages: !include_dir_named packages
+# to configuration.yaml. Then restart Home Assistant.
+#
+# Answers are German; change the speech texts for another language.
+intent_script:
+  WodWake:
+    action:
+      - action: button.press
+        target:
+          entity_id: "button.wod_{{ wod_server }}_wake"
+    speech:
+      text: >-
+        {% if is_state('sensor.wod_' ~ wod_server ~ '_status', 'awake') %}{{ wod_server | capitalize }} ist schon wach.
+        {% else %}Okay, ich wecke {{ wod_server | capitalize }}.{% endif %}
+  WodSleep:
+    action:
+      - action: button.press
+        target:
+          entity_id: "button.wod_{{ wod_server }}_sleep"
+    speech:
+      text: "{{ wod_server | capitalize }} wird schlafen gelegt."
+  WodKeepAwake:
+    action:
+      - action: number.set_value
+        target:
+          entity_id: "number.wod_{{ wod_server }}_keep_awake"
+        data:
+          value: "{{ wod_hours | int }}"
+    speech:
+      text: "{{ wod_server | capitalize }} bleibt {{ wod_hours }} Stunde{{ 'n' if wod_hours | int != 1 }} wach."
+  WodKeepAwakeOff:
+    action:
+      - action: number.set_value
+        target:
+          entity_id: "number.wod_{{ wod_server }}_keep_awake"
+        data:
+          value: 0
+    speech:
+      text: "{{ wod_server | capitalize }} wird nicht mehr wach gehalten."
+  WodStatus:
+    speech:
+      text: >-
+        {% set st = states('sensor.wod_' ~ wod_server ~ '_status') %}
+        {% if st == 'awake' %}{{ wod_server | capitalize }} ist wach.
+        {% elif st == 'waking' %}{{ wod_server | capitalize }} startet gerade.
+        {% else %}{{ wod_server | capitalize }} schläft.{% endif %}

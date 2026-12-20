@@ -26,8 +26,9 @@
       </div>
       <h1>wake-on-demand</h1>
       <p class="muted" id="loginHint" data-dyn>Sign in to the dashboard.</p>
-      <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password webauthn" required>
       <button type="submit" class="primary">Sign in</button>
+      <button type="button" id="passkeyLogin" class="ghost hidden">Sign in with a passkey</button>
       <a id="ssoRetry" class="hidden muted small" href="./" data-i18n>Signed in through SSO? Reload</a>
       <p class="error" id="loginError" data-dyn></p>
     </form>
@@ -83,6 +84,12 @@
           </div>
           <p class="muted small">Bars: when each server was awake. Circles: wakes (red = timeout), squares: sleeps, triangles: warnings. Hover for who woke it.</p>
           <div id="timeline" data-dyn></div>
+          <div id="dayNotes" data-dyn class="notes"></div>
+          <div class="row-wrap admin-only note-add">
+            <input id="noteText" placeholder="Note for this day, e.g. BIOS update">
+            <select id="noteServer" data-dyn></select>
+            <button type="button" id="addNote" class="small ghost">Add note</button>
+          </div>
         </div>
         <div id="energyTiles" data-dyn class="stats"></div>
         <div id="charts" data-dyn class="charts"></div>
@@ -175,6 +182,12 @@
             <p class="muted small">A client is an IP address plus User-Agent. When one wakes the servers more often than this in 24 hours, further wakes from it are suppressed and the overview suggests an ignore rule.</p>
             <label class="check top"><input type="checkbox" id="waitingPage"> Show a waiting page to browsers while a server wakes</label>
             <p class="muted small">Browsers get a page that reloads itself until the service is up, instead of a blank page that loads for minutes. Apps keep the old behaviour (the request is held).</p>
+            <div class="grid4">
+              <label>Own title<input id="waitTitle" placeholder="{service} is starting"></label>
+              <label class="span2">Own text<input id="waitText" placeholder="Big is starting, the film begins in a moment."></label>
+              <label>Logo URL<input id="waitLogo" placeholder="https://example.com/logo.png"></label>
+            </div>
+            <p class="muted small">Optional. {service} and {server} are replaced. Without a text the page shows the usual one. The progress bar and "about … s left" use the median boot time of the last wakes.</p>
           </div>
 
           <div class="card">
@@ -305,6 +318,29 @@
             </div>
           </div>
 
+          <div class="card">
+            <h3>Two instances</h3>
+            <p class="muted small">For a second wake-on-demand, e.g. next to the Zoraxy in the DMZ. Enter the leading instance here: this one then asks it to wake, so there is one cooldown, one history and no double wakes. It keeps its own rules (ignore rules, quiet hours). Sleeping, schedules, calendar, backups, presence, UPS and reports only run on the leading instance. If it can't be reached, this one wakes on its own.</p>
+            <div class="grid4">
+              <label class="span2">Leading instance (API port)<input id="primaryUrl" placeholder="http://192.168.7.10:8080"></label>
+              <label>Token there (permission "peer")<input id="primaryToken" type="password" autocomplete="off"></label>
+              <label>Name of this instance<input id="primaryName" placeholder="dmz"></label>
+            </div>
+            <p class="muted small">On the leading instance: Settings → API tokens → new token with the permission "peer". Leave empty if this is the only or the leading instance.</p>
+          </div>
+
+          <div class="card">
+            <h3>Permissions per server</h3>
+            <p class="muted small">With SSO roles (DASHBOARD_ADMIN_GROUPS): which servers a group may see and wake. One per line: <code>group: server, server</code>. Groups that are not listed see all servers; admins always see everything.</p>
+            <textarea id="groupServers" rows="3" spellcheck="false" placeholder="family: big&#10;guests: big"></textarea>
+          </div>
+
+          <div class="card">
+            <h3>Updates</h3>
+            <label class="check"><input type="checkbox" id="updateCheck"> Check for new versions on GitHub (twice a day)</label>
+            <p class="muted small">Only shows a hint with a link to the release notes on the overview. Nothing is downloaded or installed.</p>
+          </div>
+
           <div class="savebar">
             <span class="muted small" id="configPath" data-dyn></span>
             <span class="error" id="saveError" data-dyn></span>
@@ -312,6 +348,42 @@
             <button type="submit" class="primary" id="saveBtn">Save &amp; apply</button>
           </div>
         </form>
+
+        <div id="extraCards">
+          <div class="card">
+            <h3>API tokens</h3>
+            <p class="muted small">Own tokens for scripts, Prometheus, the Home Assistant integration, Sonarr/Radarr or a second instance – each with only the permissions it needs, and revocable one by one. The token is shown once, right after you create it.</p>
+            <table class="table" id="tokenList" data-dyn></table>
+            <div class="grid4">
+              <label>Name<input id="tokenName" placeholder="homeassistant"></label>
+              <div class="span3 row-wrap" id="tokenScopes" data-dyn></div>
+            </div>
+            <div class="row-wrap">
+              <button type="button" id="createToken" class="ghost">Create token</button>
+              <span id="tokenResult" class="small" data-dyn></span>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Passkeys</h3>
+            <p class="muted small">Sign in with Face ID, Touch ID, Windows Hello or a security key instead of typing the password. Needs HTTPS. The password keeps working.</p>
+            <table class="table" id="passkeyList" data-dyn></table>
+            <div class="row-wrap">
+              <input id="passkeyName" placeholder="iPhone Mike">
+              <button type="button" id="addPasskey" class="ghost">Add passkey for this device</button>
+              <span id="passkeyResult" class="small" data-dyn></span>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Backup</h3>
+            <p class="muted small">Config and the whole history (statistics, notes, passkeys) in one file – e.g. before moving the container. Restoring replaces both; the current config stays available under YAML → Earlier versions.</p>
+            <div class="row-wrap">
+              <a class="button-like ghost" href="api/backup" download>Download backup</a>
+              <select id="restoreWhat"><option value="all">Restore everything</option><option value="config">Only the config</option><option value="history">Only the history</option></select>
+              <label class="ghost button-like">Restore…<input type="file" id="restoreFile" accept=".zip,application/zip" hidden></label>
+              <span id="restoreResult" class="small" data-dyn></span>
+            </div>
+          </div>
+        </div>
 
         <div id="diagView" class="hidden">
           <div class="card">

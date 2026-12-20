@@ -1,0 +1,38 @@
+# Sentences for Home Assistant Assist (English).
+# Copy to <HA config>/custom_sentences/en/wake_on_demand.yaml and adapt the list
+# "wod_server" below: "in" = what you call the server, "out" = its key.
+# Needs the intent_script from docs/homeassistant/assist/wake_on_demand_assist.yaml.
+language: "en"
+intents:
+  WodWake:
+    data:
+      - sentences:
+          - "(wake [up]|start|turn on) [the] {wod_server}"
+  WodSleep:
+    data:
+      - sentences:
+          - "(put|send) [the] {wod_server} to sleep"
+  WodKeepAwake:
+    data:
+      - sentences:
+          - "keep [the] {wod_server} awake [for] {wod_hours} hour[s]"
+  WodKeepAwakeOff:
+    data:
+      - sentences:
+          - "stop keeping [the] {wod_server} awake"
+  WodStatus:
+    data:
+      - sentences:
+          - "is [the] {wod_server} (awake|on|running)"
+          - "is [the] {wod_server} asleep"
+lists:
+  wod_server:
+    values:
+      - in: "Big"
+        out: "big"
+      - in: "NAS"
+        out: "nas"
+  wod_hours:
+    range:
+      from: 1
+      to: 24

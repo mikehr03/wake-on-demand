@@ -69,7 +69,7 @@ const Charts = (() => {
   }
 
   // Bars per day; series stacked bottom-up with a 2px surface gap.
-  function bars(labels, series, { fmt = (v) => String(Math.round(v)), fmtLabel = (x) => x, unit = "" } = {}) {
+  function bars(labels, series, { fmt = (v) => String(Math.round(v)), fmtLabel = (x) => x, unit = "", notes = {} } = {}) {
     const totals = labels.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
     const maxY = niceMax(Math.max(0, ...totals));
     const svg = frame(maxY, fmt);
@@ -90,8 +90,15 @@ const Charts = (() => {
         parts.push(`<span class="sw" style="background:${s.color}"></span>${esc(s.name)}: <b>${fmt(v)}${unit}</b>`);
         y0 = top;
       });
+      const dayNotes = notes[lab] || [];
+      if (dayNotes.length) {   // a note on this day: dashed line and a marker on top
+        const cx = PAD.l + step * i + step / 2;
+        el("line", { x1: cx, x2: cx, y1: PAD.t + 6, y2: PAD.t + ih, class: "note-line" }, svg);
+        el("circle", { cx, cy: PAD.t + 4, r: 4, class: "note-dot" }, svg);
+      }
       const hit = el("rect", { x: PAD.l + step * i, y: PAD.t, width: step, height: ih, class: "hit" }, svg);
-      const html = `<div class="tip-h">${esc(fmtLabel(lab, true))}</div>` + (parts.length ? parts.join("<br>") : "–");
+      const html = `<div class="tip-h">${esc(fmtLabel(lab, true))}</div>` + (parts.length ? parts.join("<br>") : "–") +
+        dayNotes.map((n) => `<div class="tip-note">✎ ${esc(n)}</div>`).join("");
       hit.addEventListener("mousemove", (e) => showTip(e, html));
       hit.addEventListener("mouseleave", hideTip);
     });
@@ -146,7 +153,7 @@ const Charts = (() => {
   }
 
   // Lines over labels (e.g. monthly boot time); gaps where a value is null.
-  function lines(labels, series, { fmt = (v) => v.toFixed(1), fmtLabel = (x) => x, unit = "" } = {}) {
+  function lines(labels, series, { fmt = (v) => v.toFixed(1), fmtLabel = (x) => x, unit = "", notes = {} } = {}) {
     const all = series.flatMap((s) => s.values.filter((v) => v != null));
     const maxY = niceMax(Math.max(0, ...all));
     const svg = frame(maxY, fmt);
@@ -165,8 +172,15 @@ const Charts = (() => {
     labels.forEach((lab, i) => {
       const parts = series.filter((s) => s.values[i] != null)
         .map((s) => `<span class="sw" style="background:${s.color}"></span>${esc(s.name)}: <b>${fmt(s.values[i])}${unit}</b>`);
+      const dayNotes = notes[lab] || [];
+      if (dayNotes.length) {   // a note on this day: dashed line and a marker on top
+        const cx = PAD.l + step * i + step / 2;
+        el("line", { x1: cx, x2: cx, y1: PAD.t + 6, y2: PAD.t + ih, class: "note-line" }, svg);
+        el("circle", { cx, cy: PAD.t + 4, r: 4, class: "note-dot" }, svg);
+      }
       const hit = el("rect", { x: PAD.l + step * i, y: PAD.t, width: step, height: ih, class: "hit" }, svg);
-      const html = `<div class="tip-h">${esc(fmtLabel(lab, true))}</div>` + (parts.length ? parts.join("<br>") : "–");
+      const html = `<div class="tip-h">${esc(fmtLabel(lab, true))}</div>` + (parts.length ? parts.join("<br>") : "–") +
+        dayNotes.map((n) => `<div class="tip-note">✎ ${esc(n)}</div>`).join("");
       hit.addEventListener("mousemove", (e) => showTip(e, html));
       hit.addEventListener("mouseleave", hideTip);
     });
