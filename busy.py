@@ -12,6 +12,9 @@ the server itself just before it would be put to sleep::
       - type: homeassistant         # an entity in a given state = busy
         entity_id: binary_sensor.nas_backup
         state: "on"
+      - type: sonarr                # downloads in the queue or being imported (also: radarr)
+        url: http://192.168.1.50:8989
+        api_key: "..."              # Settings → General → API Key
 
 A check that fails (timeout, wrong key) counts as busy – better awake than
 asleep in the middle of something.
@@ -29,7 +32,10 @@ from typing import Any
 import power
 
 LOG = logging.getLogger("wake-on-demand")
-TYPES = ("jellyfin", "command", "homeassistant")
+TYPES = ("jellyfin", "command", "homeassistant", "sonarr", "radarr")
+ARR = ("sonarr", "radarr")
+# Queue items in these states still need the server (download running, waiting for import, importing).
+ARR_BUSY = ("downloading", "importpending", "importing", "importblocked")
 
 
 @dataclass(frozen=True)
@@ -56,7 +62,12 @@ def parse_busy(raw: Any, where: str) -> tuple[BusyCheck, ...]:
         kind = str(c.get("type") or "").strip().lower()
         if kind not in TYPES:
             raise power.PowerError(f"{w}.type must be one of {', '.join(TYPES)}")
-        if kind == "jellyfin":
+        if kind in ARR:
+            url = str(c.get("url") or "").strip().rstrip("/")
+            if not url.startswith(("http://", "https://")) or not c.get("api_key"):
+                raise power.PowerError(f"{w}: {kind.capitalize()} needs url (http://…) and api_key")
+            out.append(BusyCheck(kind, url=url, api_key=str(c["api_key"])))
+        elif kind == "jellyfin":
             url = str(c.get("url") or "").strip().rstrip("/")
             if not url.startswith(("http://", "https://")) or not c.get("api_key"):
                 raise power.PowerError(f"{w}: Jellyfin needs url (http://…) and api_key")
@@ -81,9 +92,30 @@ def _jellyfin(c: BusyCheck, path: str) -> Any:
         return json.loads(resp.read(5_000_000) or b"null")
 
 
+def _arr(c: BusyCheck) -> str | None:
+    req = urllib.request.Request(f"{c.url}/api/v3/queue?pageSize=100&includeUnknownSeriesItems=true",
+                                 headers={"X-Api-Key": c.api_key})
+    with urllib.request.urlopen(req, timeout=6) as resp:  # noqa: S310 - user-configured URL
+        data = json.loads(resp.read(5_000_000) or b"{}")
+    records = data.get("records") if isinstance(data, dict) else data
+    active = []
+    for r in records or []:
+        st = str(r.get("trackedDownloadState") or r.get("status") or "").lower()
+        if st in ARR_BUSY:
+            active.append(r)
+    if not active:
+        return None
+    first = active[0]
+    title = first.get("title") or (first.get("series") or first.get("movie") or {}).get("title") or "?"
+    state = str(first.get("trackedDownloadState") or first.get("status"))
+    return f"{c.type.capitalize()}: {title[:60]} ({state})" + (f" (+{len(active) - 1})" if len(active) > 1 else "")
+
+
 def run_check(c: BusyCheck, server: Any, ha: power.HAConfig) -> str | None:
     """A short reason if the server is busy, else None. Errors count as busy."""
     try:
+        if c.type in ARR:
+            return _arr(c)
         if c.type == "jellyfin":
             sessions = _jellyfin(c, "/Sessions?activeWithinSeconds=900") or []
             playing = [s for s in sessions if s.get("NowPlayingItem")

@@ -101,15 +101,22 @@ class Automation:
         up = dict(up)
         with self._lock:
             since, self.last_tick = self.last_tick, now
-        self._presence(cfg, now, up)
+        # A follower (primary: …) leaves sleeping, schedules, calendar, backups, presence,
+        # UPS and reports to the primary, so nothing happens twice.
+        follower = bool(cfg.primary)
+        if not follower:
+            self._presence(cfg, now, up)
+            self._ups(cfg, now, up)
         self._read_price(cfg)
-        self._ups(cfg, now, up)
         for key, server in cfg.servers.items():
             if server.power_sensor:
                 up[key] = self._sample_energy(key, server, up.get(key, False), now)
         for key, server in cfg.servers.items():
             is_up = up.get(key, False)
             self._track_power(key, is_up, now)
+            if follower:
+                self.holds[key] = []
+                continue
             self._scheduled_wake(key, server, since, now)
             holds: list[dict] = []
             self._calendar(key, server, is_up, now, holds)
@@ -403,6 +410,11 @@ class Automation:
                 self.state.events.prune()
             except Exception:  # noqa: BLE001
                 LOG.exception("History maintenance failed")
+        if cfg.update_check:
+            import updates
+            updates.maybe_check(self.state.events, now)
+        if cfg.primary:
+            return
         rep = cfg.reports
         if not (rep.weekly or rep.monthly):
             return

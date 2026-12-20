@@ -93,6 +93,13 @@ live anywhere, it only needs to reach wake-on-demand over HTTP.
   config history with diff and restore
 - **Installable as an app** on phones (PWA), **SSO login** through Authelia or Authentik with
   admin/user roles
+- **Two instances, one history** – a second instance (e.g. next to a DMZ proxy) lets the
+  leading one wake, so there are no double wakes or double statistics
+- **API tokens** with permissions, an **integration API** (`/v1/…`) and a **webhook** for
+  Sonarr/Radarr; **Home Assistant integration for HACS** (see `custom_components/`)
+- **Backup download** and restore, **update hint**, **suggested scheduled wakes** from your
+  usage, **notes on days** in the charts, **rights per server** for SSO groups, **passkey
+  login** (Face ID, Touch ID, Windows Hello), **Assist sentences** for Home Assistant
 - Optional token for the manual `/check/<service>` and `/status` endpoints
 - Docker image runs as non-root
 
@@ -125,6 +132,13 @@ Image tags: `1` (latest 1.x, recommended), `1.4`, `1.4.0`, `latest`.
 on port `8080`, the dashboard on port `8081`.
 
 To build it yourself instead: `git clone` this repo and use `build: .` in the compose file.
+
+### Upgrading from 1.4 to 1.5
+
+Drop-in update: nothing changes until you use the new options. New dependency in the image:
+`webauthn` (passkeys). If you already use `WAKE_API_TOKEN`, it keeps working and may do
+everything; new tokens under Settings → API tokens can do less. Note: as soon as any token
+is configured, `/status`, `/check` and `/metrics` need one (as before with `api_token`).
 
 ### Upgrading from 1.1 to 1.4
 
@@ -378,6 +392,48 @@ All new options are off unless configured.
   binary sensor "UPS on battery", hub events `on_battery` / `power_back`, Prometheus
   `wake_on_demand_on_battery` and `wake_on_demand_price_per_kwh`.
 
+### Two instances, tokens, backup and more (1.5)
+
+All new options are off unless configured.
+
+- **Two instances** – with a Zoraxy in the DMZ and one inside, run one wake-on-demand next to
+  each and give the second a `primary:` section (Settings → Two instances). It keeps its own
+  ignore rules and quiet hours, but asks the leading instance to wake: one cooldown, one
+  history, no double wakes. Requests that pass while the server is up are reported there, so
+  auto-sleep sees them. Sleeping, schedules, calendar, backups, presence, UPS and reports run
+  only on the leading instance. If it can't be reached, the second one wakes on its own. The
+  self-check on both sides shows the connection. Server and service keys must match.
+- **API tokens** – Settings → API tokens creates named tokens with only the permissions
+  they need (`status`, `wake`, `metrics`, `control`, `hook`, `relay`, `peer`), shows each one
+  once and lets you revoke them one by one. Tokens are accepted as `X-Wake-Token`, `Bearer`,
+  Basic-auth password or `?token=`.
+- **Integration API** – `GET /v1/state` (everything about every server) and
+  `POST /v1/server/<key>/wake|sleep|keep-awake|switch` for the HACS integration and scripts.
+- **Webhook for Sonarr / Radarr** – Settings → Connect → Webhook in Sonarr/Radarr, URL
+  `http://<host>:8080/hook/wake/big?events=download` and a token with permission `hook` as
+  password: the server wakes when a download is ready to import. The "Test" button of
+  Sonarr/Radarr is answered without waking. New busy checks `sonarr` and `radarr` keep the
+  server awake while downloads are in the queue or being imported.
+- **Backup** – Settings → Backup downloads the config and the whole history as one zip and
+  restores it (all, only the config or only the history).
+- **Update hint** – `update_check: true` asks GitHub twice a day and shows a link to the
+  release notes on the overview. Nothing is installed.
+- **Suggested wakes** – when a server is woken at about the same time on the same weekdays
+  in at least 3 of the last 4 weeks, the overview suggests a scheduled wake 10 minutes
+  earlier. One click adds it, "No thanks" hides it.
+- **Waiting page** – progress bar and "about … s left" from the median boot time, own
+  title, text and logo (`forward_auth.waiting_page_title`, `_text`, `_logo`).
+- **Notes on days** – "BIOS update", "new disk": add them under the day timeline; they show
+  up as markers in the daily charts.
+- **Rights per server** – `dashboard.group_servers: {family: [big]}`: users of that SSO group
+  only see and wake these servers. Groups that are not listed see all; admins see everything.
+- **Passkeys** – after a password login, Settings → Passkeys → "Add passkey for this device".
+  The login page then offers "Sign in with a passkey". Needs HTTPS (or localhost); behind a
+  proxy that changes the host name set `DASHBOARD_ORIGIN=https://wake.example.com`.
+- **Assist sentences** – `docs/homeassistant/assist/`: "Weck Big", "Halte Big zwei Stunden
+  wach", "Ist Big wach?" (German and English) for Home Assistant Assist, using the MQTT
+  entities.
+
 ### Login through Authelia or Authentik (optional)
 
 Put the dashboard behind your reverse proxy with Authelia/Authentik forward-auth and let
@@ -446,11 +502,17 @@ be in the same network/VLAN as wake-on-demand (or reachable by your broadcast ad
 | `/health` | Liveness of wake-on-demand itself, never wakes anything |
 | `/metrics` | Prometheus metrics (token) |
 | `/relay/wake` | Send a magic packet in this network for another instance (POST, token required) |
+| `/v1/state` | Everything about every server, for integrations (token `status`) |
+| `/v1/server/<key>/<action>` | `wake`, `sleep`, `keep-awake` (`{"hours": 2}`), `switch` (`{"flag": "auto_sleep", "enabled": false}`) – POST, token `control` |
+| `/hook/wake/<server>` | Webhook that wakes a server, e.g. from Sonarr/Radarr (POST, token `hook`, optional `?events=download,upgrade`) |
+| `/peer/…` | Used by a second instance (token `peer`) |
 
 Home Assistant can also use `/check/<service>` and the MQTT topics; the dashboard API is for
 the dashboard only.
 
-Token: `X-Wake-Token: <token>` header or `?token=<token>`, set via `WAKE_API_TOKEN`.
+Token: `X-Wake-Token: <token>`, `Authorization: Bearer <token>`, a Basic-auth password or
+`?token=<token>` – either `WAKE_API_TOKEN` (may do everything) or a named token from
+Settings → API tokens.
 
 ## Configuration
 
@@ -474,6 +536,7 @@ save in the dashboard it is rewritten in the `servers:` layout.
 | `DASHBOARD_AUTH_HEADER` … | – | SSO through Authelia/Authentik, see above |
 | `WAKE_BACKGROUND` | `1` | `0` turns off the background loop (auto-sleep, schedules, MQTT) |
 | `WAKE_VERSION` | set by the image | Version shown in the self-check |
+| `DASHBOARD_ORIGIN` | – | Public URL of the dashboard for passkeys, if the proxy changes the host |
 
 ## Security notes
 

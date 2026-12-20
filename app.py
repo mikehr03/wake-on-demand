@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hmac
 import http.client
+import json
 import ipaddress
 import logging
 import os
@@ -30,8 +31,10 @@ from typing import Any, Callable
 import yaml
 from flask import Flask, Response, jsonify, request
 
+import peer
 import power
 import timeplan
+import tokens
 from history import EventStore, HistoryConfig, LogBuffer, parse_history
 from notify import Notifier, NotifyConfig, NotifyError, parse_notifications
 from waiting_page import is_browser_navigation, render_waiting_page
@@ -51,7 +54,8 @@ CLIENT_HEADERS = ("X-Forwarded-For", "X-Real-IP")
 DEBUG_HEADERS = URI_HEADERS + METHOD_HEADERS + HOST_HEADERS + CLIENT_HEADERS
 
 # Paths that belong to the forward-auth API (main port).
-API_PREFIXES = ("/forward-auth", "/check/", "/status", "/health", "/metrics", "/relay/")
+API_PREFIXES = ("/forward-auth", "/check/", "/status", "/health", "/metrics", "/relay/", "/peer/", "/v1/",
+                "/hook/")
 
 SERVER_DEFAULTS: dict[str, Any] = {
     "broadcast": "255.255.255.255",
@@ -249,6 +253,14 @@ class Config:
     wake_limit_per_day: int = 0           # >0: a client (IP + User-Agent) may wake at most this often in 24 h
     ups: UPSConfig | None = None
     quiet_hours_except: QuietExcept | None = None   # default for servers without their own
+    # 1.5
+    api_tokens: tuple = ()                # tokens.ApiToken
+    primary: Any = None                   # peer.PrimaryConfig: this instance follows another one
+    update_check: bool = False            # look for new releases on GitHub (twice a day)
+    waiting_title: str = ""               # own title / text / logo for the waiting page
+    waiting_text: str = ""
+    waiting_logo: str = ""
+    group_servers: dict[str, tuple[str, ...]] = field(default_factory=dict)   # SSO group -> servers it may use
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
@@ -423,6 +435,15 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
     if wake_limit < 0:
         raise ConfigError("forward_auth.wake_limit_per_day must be 0 (off) or more")
     ups = _parse_ups(raw.get("ups"), servers)
+    try:
+        api_tokens = tokens.parse_tokens(raw.get("api_tokens"))
+        primary = peer.parse_primary(raw.get("primary"))
+    except (tokens.TokenError, peer.PeerError) as err:
+        raise ConfigError(str(err)) from None
+    group_servers = _parse_group_servers((raw.get("dashboard") or {}).get("group_servers"), servers)
+    logo = str(fwd.get("waiting_page_logo") or "").strip()
+    if logo and not logo.startswith(("https://", "http://", "/", "data:image/")):
+        raise ConfigError("forward_auth.waiting_page_logo must be a URL (https://…) or a data:image URL")
     if (ups or price_sensor) and not ha.enabled:
         raise ConfigError("ups and energy.price_sensor use Home Assistant – set homeassistant.url and token")
     if boot_factor and boot_factor < 1.2:
@@ -471,7 +492,33 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         wake_limit_per_day=wake_limit,
         ups=ups,
         quiet_hours_except=parse_quiet_except(fwd.get("quiet_hours_except"), "forward_auth"),
+        api_tokens=api_tokens,
+        primary=primary,
+        update_check=bool(raw.get("update_check", False)),
+        waiting_title=str(fwd.get("waiting_page_title") or "").strip()[:120],
+        waiting_text=str(fwd.get("waiting_page_text") or "").strip()[:500],
+        waiting_logo=logo,
+        group_servers=group_servers,
     )
+
+
+def _parse_group_servers(raw: Any, servers: dict) -> dict[str, tuple[str, ...]]:
+    """dashboard.group_servers: {family: [big]} – SSO groups that may only use these servers."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict):
+        raise ConfigError("dashboard.group_servers must map a group to a list of servers")
+    out = {}
+    for group, keys in raw.items():
+        if isinstance(keys, str):
+            keys = [k for k in re.split(r"[,\s]+", keys) if k]
+        keys = tuple(str(k).strip().lower() for k in keys or [] if str(k).strip())
+        for k in keys:
+            if k not in servers:
+                raise ConfigError(f"dashboard.group_servers.{group}: unknown server '{k}'")
+        if str(group).strip():
+            out[str(group).strip().lower()] = keys
+    return out
 
 
 def _parse_ups(raw: Any, servers: dict) -> UPSConfig | None:
@@ -750,6 +797,16 @@ class Waker:
             except Exception as err:  # noqa: BLE001 - network errors must not break waking
                 LOG.warning("Home Assistant wake for %s failed: %s", s.name, err)
 
+    def wait_only(self, svc: Service) -> tuple[bool, float]:
+        """Wait without sending anything (another instance sends the packets)."""
+        with self._lock:
+            self.waiting += 1
+        try:
+            return self.wait_for(svc)
+        finally:
+            with self._lock:
+                self.waiting -= 1
+
     def _maybe_wake(self) -> bool:
         """Send packets unless a wake happened within the cooldown. Returns True if sent."""
         with self._lock:
@@ -845,6 +902,8 @@ class State:
         self.listeners: list[Callable[[str, str, dict], None]] = []   # (event, server, data)
         self.on_battery = False                   # UPS reports "on battery" (set by the background loop)
         self.wakers: dict[str, Waker] = {}
+        self.peer = peer.PeerClient()             # used when this instance follows a primary
+        self.peer_typical: dict[str, float] = {}  # boot time the primary reported
         self.apply(cfg)
 
     def apply(self, cfg: Config) -> None:
@@ -967,10 +1026,47 @@ class State:
     def audit(self, user: str, action: str, server: str = "", detail: str = "") -> None:
         self.events.record_audit(user, action, server, detail)
 
+    def typical_boot(self, server: str) -> float | None:
+        """Usual boot time: median of the last wakes, else what the primary said, else the last one."""
+        median, n = self.events.boot_median(server)
+        if median and n >= 3:
+            return median
+        w = self.wakers.get(server)
+        return self.peer_typical.get(server) or (w.last_boot_seconds if w else None)
+
+    def ask_primary(self, svc: Service, **trigger: Any) -> dict | None:
+        """Follower: let the primary wake. None = no primary or not reachable (wake yourself)."""
+        cfg = self.cfg
+        if not cfg.primary:
+            return None
+        try:
+            res = self.peer.wake(cfg.primary, svc.server, svc.key,
+                                 **{k: str(trigger.get(k) or "") for k in ("host", "path", "user_agent", "client",
+                                                                           "source")})
+        except peer.PeerError as err:
+            LOG.warning("Primary %s: %s – waking %s from here", cfg.primary.url, err, svc.name)
+            return None
+        status = res.get("status")
+        if status not in ("up", "waking", "blocked"):
+            LOG.warning("Primary answered %r for %s – waking from here", status, svc.name)
+            return None
+        w = self.wakers.get(svc.server)
+        if w and status == "waking" and res.get("started_at"):
+            w.last_wake_at = float(res["started_at"])
+        if res.get("typical"):
+            self.peer_typical[svc.server] = float(res["typical"])
+        return res
+
     def wake_service(self, svc: Service, *, source: str, client: str = "", wait: bool = True
                      ) -> tuple[bool, float, bool] | None:
         """Wake for dashboard, schedule, Home Assistant or a dependency."""
         waker = self.waker_for(svc)
+        res = self.ask_primary(svc, source=source, client=client)
+        if res is not None and res.get("status") != "blocked":
+            if not wait:
+                return None
+            ok, elapsed = waker.wait_only(svc)
+            return ok, elapsed, False
         if not wait:
             waker.start_background_wake(
                 svc, on_wake=lambda: self.begin_wake(svc, source=source, client=client),
@@ -1257,12 +1353,20 @@ def create_app(
     if background:
         automation.start()
 
-    def token_ok() -> bool:
-        token = state.cfg.api_token
-        if not token:
-            return True
-        supplied = request.headers.get("X-Wake-Token") or request.args.get("token") or ""
-        return hmac.compare_digest(supplied, token)
+    used_at: dict[str, float] = {}
+
+    def allowed(scope: str) -> bool:
+        cfg = state.cfg
+        ok, name = tokens.check(tokens.supplied_token(request.headers, request.args), scope,
+                                cfg.api_token, cfg.api_tokens)
+        request.environ["wake.token_name"] = name
+        if ok and name and time.time() - used_at.get(name, 0) > 60:
+            used_at[name] = time.time()
+            events.kv_set(f"token_used:{name}", str(round(time.time())))
+        return ok
+
+    def token_user() -> str:
+        return f"token:{request.environ.get('wake.token_name') or '-'}"
 
     @app.before_request
     def split_ports():
@@ -1307,6 +1411,8 @@ def create_app(
         if waker.is_reachable(svc):
             if not reason:  # background polling does not keep a server awake
                 state.note_activity(svc.server)
+                if cfg.primary:
+                    state.peer.activity(cfg.primary, svc.server)
             return _reply(200, svc, status="authorized")
 
         server = cfg.servers[svc.server]
@@ -1329,11 +1435,28 @@ def create_app(
             LOG.info("Wake suppressed for %s (%s, uri=%s)", svc.name, reason, uri or "-")
             events.record_suppressed(svc, host, uri, user_agent, reason)
             if browser and reason == "quiet hours":
-                return _page(render_waiting_page(request.headers, svc, server, quiet=True), svc)
+                return _page(render_waiting_page(request.headers, svc, server, quiet=True, cfg=cfg), svc)
             return _reply(200, svc, status="authorized", wake_ignored=True)
 
         trigger = dict(host=host, path=uri, user_agent=user_agent, client=client_ip(),
                        proxy=request.remote_addr or "", source="request")
+
+        if cfg.primary:
+            res = state.ask_primary(svc, **trigger)
+            if res is not None:
+                if res.get("status") == "blocked":
+                    why = f"primary: {res.get('reason') or 'blocked'}"
+                    LOG.info("Wake suppressed for %s (%s)", svc.name, why)
+                    events.record_suppressed(svc, host, uri, user_agent, why)
+                    return _reply(200, svc, status="authorized", wake_ignored=True)
+                state.note_activity(svc.server)
+                if browser:
+                    return _page(render_waiting_page(request.headers, svc, server, started_at=waker.last_wake_at,
+                                                     typical=state.typical_boot(svc.server), cfg=cfg), svc)
+                ok, elapsed = waker.wait_only(svc)
+                if ok:
+                    return _reply(200, svc, status="authorized", wait_seconds=round(elapsed, 1), via="primary")
+                return _reply(503, svc, status="unavailable", error="Service did not come up in time.")
 
         if browser:
             state.note_activity(svc.server)
@@ -1343,7 +1466,7 @@ def create_app(
                 svc, on_wake=lambda: begin_wake(svc, **trigger),
                 on_done=lambda ok, elapsed, event_id: finish_wake(svc, event_id, ok, elapsed))
             return _page(render_waiting_page(request.headers, svc, server, started_at=waker.last_wake_at,
-                                             typical=waker.last_boot_seconds), svc)
+                                             typical=state.typical_boot(svc.server), cfg=cfg), svc)
 
         state.note_activity(svc.server)
         ok, elapsed, sent, event_id = waker.wake_and_wait(svc, on_wake=lambda: begin_wake(svc, **trigger))
@@ -1354,7 +1477,7 @@ def create_app(
 
     @app.get("/check/<service_key>")
     def check(service_key: str):
-        if not token_ok():
+        if not allowed("wake"):
             return _reply(401, status="unauthorized")
         svc = state.cfg.services.get(service_key.lower())
         if not svc:
@@ -1373,9 +1496,9 @@ def create_app(
     def relay_wake():
         # Lets another wake-on-demand (in a different VLAN) send a magic packet in this
         # network. Only with an API token – otherwise anyone could wake machines here.
-        if not state.cfg.api_token:
+        if not state.cfg.api_token and not state.cfg.api_tokens:
             return _reply(403, status="forbidden", error="Set WAKE_API_TOKEN to use the relay.")
-        if not token_ok():
+        if not allowed("relay"):
             return _reply(401, status="unauthorized")
         body = request.get_json(silent=True) or {}
         try:
@@ -1403,7 +1526,7 @@ def create_app(
 
     @app.get("/status")
     def status():
-        if not token_ok():
+        if not allowed("status"):
             return _reply(401, status="unauthorized")
         cfg, wakers = state.snapshot()
         return _reply(
@@ -1418,9 +1541,177 @@ def create_app(
 
     @app.get("/metrics")
     def metrics():
-        if not token_ok() and not _bearer_ok(state.cfg.api_token):
+        if not allowed("metrics"):
             return Response("unauthorized\n", 401, mimetype="text/plain")
         return Response(render_metrics(state, events, automation), mimetype="text/plain; version=0.0.4")
+
+    # -- a second instance follows this one ------------------------------------------ #
+    def _service_for(server_key: str, service_key: str) -> Service | None:
+        cfg = state.cfg
+        svc = cfg.services.get(service_key)
+        if svc and svc.server == server_key:
+            return svc
+        services = cfg.services_of(server_key)
+        return services[0] if services else None
+
+    def _seen_peer() -> str:
+        name = (request.headers.get("X-Wake-Instance") or request.remote_addr or "?")[:60]
+        events.kv_set(f"peer_seen:{name}", json.dumps({"ts": round(time.time()), "ip": request.remote_addr or ""}))
+        return name
+
+    @app.post("/peer/wake")
+    def peer_wake():
+        if not allowed("peer"):
+            return _reply(401, status="unauthorized")
+        body = request.get_json(silent=True) or {}
+        svc = _service_for(str(body.get("server", "")).lower(), str(body.get("service", "")).lower())
+        if not svc:
+            return _reply(404, status="unknown", error="No such server or service here")
+        name = _seen_peer()
+        waker = state.waker_for(svc)
+        typical = state.typical_boot(svc.server)
+        if waker.is_reachable(svc):
+            return _reply(200, status="up", typical=typical)
+        if state.on_battery:
+            return _reply(200, status="blocked", reason="on battery (UPS)")
+        state.note_activity(svc.server)
+        trigger = {k: str(body.get(k) or "")[:500] for k in ("host", "path", "user_agent", "client")}
+        source = str(body.get("source") or "request")
+        source = source if source in ("request", "dashboard", "check") else "peer"
+        trigger["proxy"] = request.remote_addr or ""
+        LOG.info("%s asks to wake %s (%s)", name, svc.name, trigger.get("host") or source)
+        waker.start_background_wake(
+            svc, on_wake=lambda: begin_wake(svc, **trigger, source=source),
+            on_done=lambda ok, elapsed, event_id: finish_wake(svc, event_id, ok, elapsed))
+        return _reply(200, status="waking", started_at=waker.last_wake_at or time.time(), typical=typical,
+                      cooldown_left=round(waker.cooldown_left))
+
+    @app.post("/peer/activity")
+    def peer_activity():
+        if not allowed("peer"):
+            return _reply(401, status="unauthorized")
+        _seen_peer()
+        for key in (request.get_json(silent=True) or {}).get("servers") or []:
+            if str(key).lower() in state.cfg.servers:
+                state.note_activity(str(key).lower())
+        return _reply(200, status="ok")
+
+    @app.get("/peer/status")
+    def peer_status():
+        if not allowed("peer"):
+            return _reply(401, status="unauthorized")
+        _seen_peer()
+        cfg, wakers = state.snapshot()
+        return _reply(200, status="ok", version=env.get("WAKE_VERSION") or "dev",
+                      servers={k: {"name": s.name, "up": bool(automation.up.get(k)),
+                                   "cooldown_left": round(wakers[k].cooldown_left)}
+                               for k, s in cfg.servers.items()})
+
+    # -- integration API (HACS integration, scripts) ------------------------------------ #
+    def server_state(key: str, probes: dict) -> dict:
+        cfg, wakers = state.snapshot()
+        server, w = cfg.servers[key], wakers[key]
+        services = {k: {"name": s.name, "up": bool(probes[k].result())} for k, s in cfg.services.items()
+                    if s.server == key}
+        info = automation.server_info(key)
+        last = events.last_wake(key)
+        return {
+            "name": server.name, "ip": server.ip, "mac": server.mac,
+            "awake": any(v["up"] for v in services.values()),
+            "waking": bool(w.waiting or w._background), "cooldown_left": round(w.cooldown_left),
+            "in_quiet_hours": state.quiet_now(server), "can_sleep": bool(server.sleep),
+            "last_wake": last["ts"] if last else None, "last_wake_status": last["status"] if last else None,
+            "last_boot_seconds": w.last_boot_seconds or (last or {}).get("wait_seconds"),
+            "typical_boot_seconds": state.typical_boot(key),
+            "keep_awake_until": info.get("keep_awake_until"), "idle_seconds": info.get("idle_seconds"),
+            "sleep_in": info.get("sleep_in"), "next_wake": info.get("next_wake"),
+            "switches": info.get("switches"), "watts": info.get("watts"),
+            "energy_today_kwh": info.get("energy_today_kwh"), "cost_today": info.get("cost_today"),
+            "kept_awake_by": (info.get("holds") or [{}])[0].get("reason") if info.get("holds") else None,
+            "busy_reason": info.get("busy_reason"), "services": services,
+        }
+
+    @app.get("/v1/state")
+    def v1_state():
+        if not allowed("status"):
+            return _reply(401, status="unauthorized")
+        cfg, wakers = state.snapshot()
+        probes = {k: _PROBES.submit(wakers[s.server].service_up, s, 0.5) for k, s in cfg.services.items()}
+        return _reply(200, status="ok", version=env.get("WAKE_VERSION") or "dev",
+                      servers={k: server_state(k, probes) for k in cfg.servers},
+                      on_battery=state.on_battery if cfg.ups else None,
+                      someone_home=automation.home if cfg.presence else None,
+                      price_per_kwh=automation.price if cfg.price_sensor else (cfg.price_per_kwh or None),
+                      currency=cfg.currency, follows_primary=bool(cfg.primary))
+
+    @app.post("/v1/server/<key>/<action>")
+    def v1_action(key: str, action: str):
+        if not allowed("control"):
+            return _reply(401, status="unauthorized")
+        server = state.cfg.servers.get(key.lower())
+        if not server:
+            return _reply(404, status="error", error="Unknown server")
+        body = request.get_json(silent=True) or {}
+        user = token_user()
+        if action == "wake":
+            state.audit(user, "wake", server.key)
+            state.note_activity(server.key)
+            state.wake_server(server.key, source="api", client=request.remote_addr or "")
+            return _reply(202, status="waking")
+        if action == "sleep":
+            if not server.sleep:
+                return _reply(400, status="error", error="No sleep method configured for this server")
+            state.audit(user, "sleep", server.key)
+            ok, msg = state.sleep_server(server.key, source="api")
+            return _reply(200, status="sleeping") if ok else _reply(502, status="error", error=msg)
+        if action == "keep-awake":
+            try:
+                hours = float(body.get("hours", 1))
+            except (TypeError, ValueError):
+                return _reply(400, status="error", error="hours must be a number")
+            until = 0.0 if hours == 0 else time.time() + (hours if hours > 0 else 24 * 365 * 10) * 3600
+            state.runtime.set_keep_awake(server.key, until)
+            state.audit(user, "keep_awake", server.key, "off" if not until else f"{hours:g} h")
+            if hours and not automation.up.get(server.key):
+                state.note_activity(server.key)
+                state.wake_server(server.key, source="api", client=request.remote_addr or "")
+            state._emit("keep_awake", server.key, until=until)
+            return _reply(200, status="ok", keep_awake_until=until or None)
+        if action == "switch":
+            flag = str(body.get("flag", ""))
+            if flag not in Runtime.FLAGS:
+                return _reply(400, status="error", error="flag must be one of " + ", ".join(Runtime.FLAGS))
+            state.runtime.set_enabled(server.key, flag, bool(body.get("enabled")))
+            state.audit(user, "switch", server.key, f"{flag} {'on' if body.get('enabled') else 'off'}")
+            if automation.mqtt:
+                automation.mqtt.publish_server(server.key)
+            state._emit("switch", server.key, flag=flag, enabled=bool(body.get("enabled")))
+            return _reply(200, status="ok")
+        return _reply(404, status="error", error="Unknown action")
+
+    @app.post("/hook/wake/<key>")
+    def hook_wake(key: str):
+        """Webhook for Sonarr, Radarr & co.: wake the server (e.g. on a finished download)."""
+        if not allowed("hook"):
+            return _reply(401, status="unauthorized")
+        server = state.cfg.servers.get(key.lower())
+        if not server:
+            return _reply(404, status="error", error="Unknown server")
+        body = request.get_json(silent=True) or {}
+        event = str(body.get("eventType") or "")
+        if event.lower() == "test":
+            return _reply(200, status="test ok")
+        only = [e.strip().lower() for e in (request.args.get("events") or "").split(",") if e.strip()]
+        if only and event.lower() not in only:
+            return _reply(200, status="ignored", event=event)
+        detail = event or "webhook"
+        if body.get("series") or body.get("movie"):
+            detail += ": " + str((body.get("series") or body.get("movie") or {}).get("title") or "")[:80]
+        LOG.info("Webhook wakes %s (%s)", server.name, detail)
+        state.audit(token_user(), "hook", server.key, detail)
+        state.note_activity(server.key)
+        state.wake_server(server.key, source="hook", client=request.remote_addr or "")
+        return _reply(202, status="waking")
 
     from dashboard import register_dashboard
     register_dashboard(app, password=dashboard_password)

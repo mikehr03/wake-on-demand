@@ -13,6 +13,8 @@ TEXTS = {
         "lead": "{server} is starting. This page reloads by itself as soon as {service} is ready.",
         "elapsed": "Waiting for",
         "usually": "Usually takes about {seconds} s.",
+        "left": "About {seconds} s left",
+        "almost": "Almost there…",
         "slow": "This is taking longer than usual.",
         "failed": "{server} did not answer within {seconds} s.",
         "retry": "Try again",
@@ -25,6 +27,8 @@ TEXTS = {
         "lead": "{server} startet gerade. Die Seite lädt automatisch neu, sobald {service} bereit ist.",
         "elapsed": "Wartezeit",
         "usually": "Dauert normalerweise etwa {seconds} s.",
+        "left": "Noch etwa {seconds} s",
+        "almost": "Gleich geschafft…",
         "slow": "Das dauert länger als sonst.",
         "failed": "{server} hat nicht innerhalb von {seconds} s geantwortet.",
         "retry": "Erneut versuchen",
@@ -74,11 +78,17 @@ def _fmt_quiet(windows: Any) -> str:
 
 def render_waiting_page(headers: Mapping[str, str], svc: Any, server: Any, *,
                         started_at: float | None = None, typical: float | None = None,
-                        quiet: bool = False) -> str:
+                        quiet: bool = False, cfg: Any = None) -> str:
     lang = pick_language(headers)
     t = TEXTS[lang]
     e = html.escape
     names = {"service": e(svc.name), "server": e(server.name)}
+    own_title = e(getattr(cfg, "waiting_title", "") or "").replace("{service}", names["service"]) \
+        .replace("{server}", names["server"])
+    own_text = e(getattr(cfg, "waiting_text", "") or "").replace("{service}", names["service"]) \
+        .replace("{server}", names["server"])
+    logo = getattr(cfg, "waiting_logo", "") or ""
+    logo_html = f'<img class="logo" src="{e(logo)}" alt="">' if logo else ""
     elapsed = max(0, int(time.time() - started_at)) if started_at else 0
     if quiet:
         title = t["quiet_title"].format(**names)
@@ -86,11 +96,11 @@ def render_waiting_page(headers: Mapping[str, str], svc: Any, server: Any, *,
 <button onclick="location.reload()">{t["reload"]}</button>"""
         script = ""
     else:
-        title = t["title"].format(**names)
+        title = own_title or t["title"].format(**names)
         usually = f'<p class="muted">{t["usually"].format(seconds=round(typical))}</p>' if typical else ""
-        body = f"""<p>{t["lead"].format(**names)}</p>
+        body = f"""<p>{own_text or t["lead"].format(**names)}</p>
 <div class="bar"><div id="fill"></div></div>
-<p class="elapsed">{t["elapsed"]}: <b id="sec">{elapsed}</b> s</p>
+<p class="elapsed">{t["elapsed"]}: <b id="sec">{elapsed}</b> s<span id="left" class="left"></span></p>
 {usually}
 <p class="muted" id="state"></p>
 <button id="retry" hidden onclick="location.reload()">{t["retry"]}</button>"""
@@ -98,10 +108,15 @@ def render_waiting_page(headers: Mapping[str, str], svc: Any, server: Any, *,
 (function () {{
   var start = Date.now() - {elapsed} * 1000, timeout = {float(server.timeout)}, typical = {float(typical or 0)};
   var sec = document.getElementById("sec"), fill = document.getElementById("fill"), state = document.getElementById("state");
+  var left = document.getElementById("left"), LEFT = {_js(t["left"])}, ALMOST = {_js(t["almost"])};
   function tick() {{
     var s = (Date.now() - start) / 1000;
     sec.textContent = Math.floor(s);
-    fill.style.width = Math.min(100, s / (typical || timeout) * 100) + "%";
+    // Eases towards 95 % around the usual boot time, so a slow boot never looks "done".
+    var p = typical ? Math.min(95, s < typical ? s / typical * 90 : 90 + 5 * (1 - Math.exp(-(s - typical) / typical)))
+                    : Math.min(100, s / timeout * 100);
+    fill.style.width = p + "%";
+    if (typical) left.textContent = s < typical - 2 ? " · " + LEFT.replace("{{seconds}}", Math.ceil(typical - s)) : " · " + ALMOST;
     if (s > timeout) {{
       state.textContent = {_js(t["failed"].format(**names, seconds=round(server.timeout)))};
       document.getElementById("retry").hidden = false;
@@ -130,6 +145,7 @@ main {{ background:var(--panel); padding:32px 36px; border-radius:14px; max-widt
 h1 {{ font-size:20px; margin:0 0 8px; }} .muted {{ color:var(--muted); font-size:13px; }}
 .bar {{ height:6px; background:var(--track); border-radius:3px; overflow:hidden; margin:18px 0 8px; }}
 #fill {{ height:100%; width:0; background:var(--accent); transition:width .25s linear; }}
-.elapsed {{ margin:0; }} button {{ font:inherit; margin-top:12px; padding:8px 16px; border-radius:8px; border:0; background:var(--accent); color:#fff; cursor:pointer; }}
+.elapsed {{ margin:0; }} .left {{ color:var(--muted); }}
+.logo {{ display:block; max-height:56px; max-width:180px; margin:0 0 14px; }} button {{ font:inherit; margin-top:12px; padding:8px 16px; border-radius:8px; border:0; background:var(--accent); color:#fff; cursor:pointer; }}
 </style></head>
-<body><main><h1>{title}</h1>{body}</main>{script}</body></html>"""
+<body><main>{logo_html}<h1>{title}</h1>{body}</main>{script}</body></html>"""

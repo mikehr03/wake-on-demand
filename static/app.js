@@ -469,6 +469,83 @@ const DE = {
   "Off for (s)": "Aus für (s)",
   "At most per day": "Höchstens pro Tag",
   "Last resort when a wake times out: switch the plug off and on again, then send the magic packet once more. Needs \"Restore on AC power loss\" or \"Wake on power\" in the BIOS. Never while the UPS is on battery.": "Letzter Ausweg, wenn ein Wecken im Timeout endet: Steckdose aus- und wieder einschalten, dann noch einmal das Magic Packet senden. Braucht \"Restore on AC power loss\" bzw. \"Wake on power\" im BIOS. Nie, solange die USV auf Akku läuft.",
+  // 1.5
+  "Sign in with a passkey": "Mit Passkey anmelden",
+  "Passkey sign-in was cancelled.": "Passkey-Anmeldung abgebrochen.",
+  "Passkeys need HTTPS (or localhost).": "Passkeys brauchen HTTPS (oder localhost).",
+  "Own title": "Eigener Titel",
+  "Own text": "Eigener Text",
+  "Logo URL": "Logo-URL",
+  "{service} is starting": "{service} startet",
+  "Big is starting, the film begins in a moment.": "Big startet, gleich geht der Film los.",
+  "Optional. {service} and {server} are replaced. Without a text the page shows the usual one. The progress bar and \"about … s left\" use the median boot time of the last wakes.": "Optional. {service} und {server} werden ersetzt. Ohne Text zeigt die Seite den üblichen. Fortschrittsbalken und \"noch etwa … s\" nutzen den Median der letzten Bootzeiten.",
+  "Two instances": "Zwei Instanzen",
+  "For a second wake-on-demand, e.g. next to the Zoraxy in the DMZ. Enter the leading instance here: this one then asks it to wake, so there is one cooldown, one history and no double wakes. It keeps its own rules (ignore rules, quiet hours). Sleeping, schedules, calendar, backups, presence, UPS and reports only run on the leading instance. If it can't be reached, this one wakes on its own.": "Für ein zweites wake-on-demand, z. B. neben dem Zoraxy in der DMZ. Hier die führende Instanz eintragen: Diese hier bittet sie dann ums Wecken – ein Cooldown, ein Verlauf, keine doppelten Wakes. Eigene Regeln (Ignorier-Regeln, Ruhezeiten) gelten weiter. Schlafen, Zeitpläne, Kalender, Backups, Anwesenheit, USV und Berichte laufen nur auf der führenden Instanz. Ist sie nicht erreichbar, weckt diese hier selbst.",
+  "Leading instance (API port)": "Führende Instanz (API-Port)",
+  "Token there (permission \"peer\")": "Token dort (Recht \"peer\")",
+  "Name of this instance": "Name dieser Instanz",
+  "On the leading instance: Settings → API tokens → new token with the permission \"peer\". Leave empty if this is the only or the leading instance.": "Auf der führenden Instanz: Einstellungen → API-Tokens → neues Token mit dem Recht \"peer\". Leer lassen, wenn dies die einzige oder die führende Instanz ist.",
+  "Permissions per server": "Rechte pro Server",
+  "With SSO roles (DASHBOARD_ADMIN_GROUPS): which servers a group may see and wake. One per line:": "Mit SSO-Rollen (DASHBOARD_ADMIN_GROUPS): welche Server eine Gruppe sehen und wecken darf. Eine Zeile pro Gruppe:",
+  "Groups that are not listed see all servers; admins always see everything.": "Nicht aufgeführte Gruppen sehen alle Server; Admins sehen immer alles.",
+  "Updates": "Updates",
+  "Check for new versions on GitHub (twice a day)": "Auf GitHub nach neuen Versionen suchen (zweimal am Tag)",
+  "Only shows a hint with a link to the release notes on the overview. Nothing is downloaded or installed.": "Zeigt nur einen Hinweis mit Link zu den Release-Notes in der Übersicht. Es wird nichts heruntergeladen oder installiert.",
+  "API tokens": "API-Tokens",
+  "Own tokens for scripts, Prometheus, the Home Assistant integration, Sonarr/Radarr or a second instance – each with only the permissions it needs, and revocable one by one. The token is shown once, right after you create it.": "Eigene Tokens für Skripte, Prometheus, die Home-Assistant-Integration, Sonarr/Radarr oder eine zweite Instanz – jedes nur mit den nötigen Rechten und einzeln widerrufbar. Das Token wird nur einmal angezeigt, direkt nach dem Anlegen.",
+  "Create token": "Token anlegen",
+  "Revoke": "Widerrufen",
+  "Revoke the token {name}? Scripts using it stop working.": "Token {name} widerrufen? Skripte, die es nutzen, funktionieren dann nicht mehr.",
+  "No tokens yet.": "Noch keine Tokens.",
+  "Permissions": "Rechte",
+  "Last used": "Zuletzt benutzt",
+  "Copy it now – it is not shown again:": "Jetzt kopieren – es wird nicht noch einmal angezeigt:",
+  "The old api_token (WAKE_API_TOKEN) is set as well and may do everything.": "Das alte api_token (WAKE_API_TOKEN) ist zusätzlich gesetzt und darf alles.",
+  "read status": "Status lesen", "wake via /check": "wecken über /check", "Prometheus": "Prometheus",
+  "wake, sleep, switches (HA integration)": "wecken, schlafen, Schalter (HA-Integration)", "webhook (Sonarr, Radarr)": "Webhook (Sonarr, Radarr)",
+  "wake relay": "Weck-Relay", "second instance": "zweite Instanz",
+  "Passkeys": "Passkeys",
+  "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of typing the password. Needs HTTPS. The password keeps working.": "Anmelden mit Face ID, Touch ID, Windows Hello oder einem Sicherheitsschlüssel statt Passwort. Braucht HTTPS. Das Passwort funktioniert weiter.",
+  "Add passkey for this device": "Passkey für dieses Gerät hinzufügen",
+  "iPhone Mike": "iPhone Mike",
+  "No passkeys yet.": "Noch keine Passkeys.",
+  "Passkey added": "Passkey hinzugefügt",
+  "Delete passkey {name}?": "Passkey {name} löschen?",
+  "Passkeys are only available with the password login (DASHBOARD_PASSWORD).": "Passkeys gibt es nur mit dem Passwort-Login (DASHBOARD_PASSWORD).",
+  "Created": "Angelegt",
+  "Backup": "Sicherung",
+  "Config and the whole history (statistics, notes, passkeys) in one file – e.g. before moving the container. Restoring replaces both; the current config stays available under YAML → Earlier versions.": "Config und der ganze Verlauf (Statistik, Notizen, Passkeys) in einer Datei – z. B. vor einem Umzug des Containers. Beim Einspielen wird beides ersetzt; die aktuelle Config bleibt unter YAML → Frühere Versionen erhalten.",
+  "Download backup": "Sicherung herunterladen",
+  "Restore everything": "Alles einspielen",
+  "Only the config": "Nur die Config",
+  "Only the history": "Nur den Verlauf",
+  "Restore…": "Einspielen…",
+  "Restore this backup? The current {what} is replaced.": "Diese Sicherung einspielen? {what} wird ersetzt.",
+  "config and history": "Config und Verlauf",
+  "Restored: {what}": "Eingespielt: {what}",
+  "Note for this day, e.g. BIOS update": "Notiz für diesen Tag, z. B. BIOS-Update",
+  "Add note": "Notiz hinzufügen",
+  "All servers": "Alle Server",
+  "Notes": "Notizen",
+  "Delete this note?": "Diese Notiz löschen?",
+  "Version {v} is available (installed: {c}).": "Version {v} ist verfügbar (installiert: {c}).",
+  "Release notes": "Release-Notes",
+  "This instance follows {url}: wakes, sleeping and statistics happen there.": "Diese Instanz folgt {url}: Wecken, Schlafen und Statistik laufen dort.",
+  "The leading instance is not reachable ({err}) – this one wakes on its own.": "Die führende Instanz ist nicht erreichbar ({err}) – diese hier weckt selbst.",
+  "Suggested wakes for {name}": "Vorschlag: {name} früher wecken",
+  "from the wakes of the last 4 weeks": "aus den Wakes der letzten 4 Wochen",
+  "{days}: usually needed around {usual} (in {n} of 4 weeks)": "{days}: meist gegen {usual} gebraucht (in {n} von 4 Wochen)",
+  "Wake at {time}": "Um {time} wecken",
+  "daily": "täglich",
+  "No thanks": "Nein danke",
+  "Scheduled wake added": "Geplantes Wecken hinzugefügt",
+  "Sonarr (queue)": "Sonarr (Warteschlange)",
+  "Radarr (queue)": "Radarr (Warteschlange)",
+  "Instances": "Instanzen",
+  "Primary": "Führende Instanz",
+  "Token added": "Token angelegt", "Token revoked": "Token widerrufen", "Backup downloaded": "Sicherung heruntergeladen",
+  "Backup restored": "Sicherung eingespielt", "Note": "Notiz", "Note deleted": "Notiz gelöscht", "Passkey deleted": "Passkey gelöscht",
+  "api": "API", "hook": "Webhook", "peer": "Zweite Instanz",
 };
 
 let lang = localStorage.getItem("wod-lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
@@ -646,6 +723,44 @@ $("#loginForm").addEventListener("submit", async (e) => {
   } catch (err) { $("#loginError").textContent = err.message; }
 });
 
+// WebAuthn options come as JSON with base64url strings; the browser wants ArrayBuffers.
+const b64u = {
+  dec: (v) => Uint8Array.from(atob(v.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((v.length + 3) % 4)), (c) => c.charCodeAt(0)).buffer,
+  enc: (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+};
+function credentialJSON(c) {
+  const r = c.response, out = { id: c.id, rawId: b64u.enc(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {},
+    authenticatorAttachment: c.authenticatorAttachment || undefined, response: { clientDataJSON: b64u.enc(r.clientDataJSON) } };
+  if (r.attestationObject) { out.response.attestationObject = b64u.enc(r.attestationObject); if (r.getTransports) out.response.transports = r.getTransports(); }
+  if (r.authenticatorData) {
+    out.response.authenticatorData = b64u.enc(r.authenticatorData);
+    out.response.signature = b64u.enc(r.signature);
+    if (r.userHandle) out.response.userHandle = b64u.enc(r.userHandle);
+  }
+  return out;
+}
+async function rawApi(path) {   // options endpoints answer with the WebAuthn JSON directly
+  const res = await fetch("api/" + path, { method: "POST", headers: { "X-Requested-With": "wake-dashboard" }, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(t(data.error || res.statusText));
+  return data;
+}
+$("#passkeyLogin").addEventListener("click", async () => {
+  $("#loginError").textContent = "";
+  if (!window.isSecureContext || !navigator.credentials) { $("#loginError").textContent = t("Passkeys need HTTPS (or localhost)."); return; }
+  try {
+    const o = await rawApi("passkey/options");
+    const cred = await navigator.credentials.get({ publicKey: { ...o, challenge: b64u.dec(o.challenge),
+      allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: b64u.dec(c.id) })) } });
+    await api("passkey/login", { method: "POST", body: { credential: credentialJSON(cred) } });
+    sessionInfo.role = "admin";
+    document.body.classList.remove("role-user");
+    showMain();
+  } catch (err) {
+    $("#loginError").textContent = err && err.name === "NotAllowedError" ? t("Passkey sign-in was cancelled.") : err.message;
+  }
+});
+
 let sessionInfo = {};
 $("#logout").addEventListener("click", async () => {
   if (sessionInfo.sso && sessionInfo.logout_url) { location.href = sessionInfo.logout_url; return; }
@@ -691,10 +806,34 @@ async function loadOverview() {
     ${isAdmin() && c.user_agent ? ignoreButtons("", c.user_agent) : ""}`));
   const price = d.energy && d.energy.price_now != null
     ? `<div class="notice">${esc(t("Electricity price now: {p} {cur}/kWh", { p: Number(d.energy.price_now).toLocaleString(locale(), { minimumFractionDigits: 3, maximumFractionDigits: 3 }), cur: d.energy.currency || "" }))}</div>` : "";
-  $("#notices").innerHTML = notices.map((n) => `<div class="notice warn">${n}</div>`).join("") +
+  if (d.primary) {
+    notices.push(d.primary.error ? esc(t("The leading instance is not reachable ({err}) – this one wakes on its own.", { err: d.primary.error })) : null);
+  }
+  const info = [];
+  if (d.primary && !d.primary.error) info.push(esc(t("This instance follows {url}: wakes, sleeping and statistics happen there.", { url: d.primary.url })));
+  if (d.update && d.update.available) info.push(`${esc(t("Version {v} is available (installed: {c}).", { v: d.update.latest, c: d.update.current }))} <a href="${esc(d.update.url)}" target="_blank" rel="noopener">${t("Release notes")}</a>`);
+  const bySrv = {};
+  (d.suggestions || []).forEach((x) => (bySrv[x.name] = bySrv[x.name] || []).push(x));
+  const sugg = Object.entries(bySrv).map(([name, list]) => `<div class="notice suggest"><div>${esc(t("Suggested wakes for {name}", { name }))}
+    <span class="muted small">${esc(t("from the wakes of the last 4 weeks"))}</span>
+    ${list.map((x) => `<div class="sugg-row"><span>${esc(t("{days}: usually needed around {usual} (in {n} of 4 weeks)", { days: fmtDays(x.point), usual: x.usual, n: x.weeks }))}</span>
+      <span class="row-wrap inline-actions"><button class="small" data-sugg-apply='${esc(JSON.stringify(x))}'>${esc(t("Wake at {time}", { time: x.point.split(" ").pop() }))}</button>
+      <button class="small ghost" data-sugg-dismiss='${esc(JSON.stringify(x))}'>${t("No thanks")}</button></span></div>`).join("")}</div></div>`).join("");
+  $("#notices").innerHTML = notices.filter(Boolean).map((n) => `<div class="notice warn">${n}</div>`).join("") +
+    info.map((n) => `<div class="notice">${n}</div>`).join("") + sugg +
     (d.presence && d.presence.home != null ? `<div class="notice ${d.presence.home ? "ok" : ""}">${d.presence.home
       ? `${t("Someone home")}: ${esc(d.presence.who.join(", "))}` : t("Nobody home")}</div>` : "") + price;
   bindIgnoreButtons($("#notices"));
+  $$("[data-sugg-apply]", $("#notices")).forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("suggestions/apply", { method: "POST", body: JSON.parse(b.dataset.suggApply) }); toast(t("Scheduled wake added")); }
+    catch (err) { toast(err.message); }
+    loadOverview();
+  }));
+  $$("[data-sugg-dismiss]", $("#notices")).forEach((b) => b.addEventListener("click", async () => {
+    await api("suggestions/dismiss", { method: "POST", body: JSON.parse(b.dataset.suggDismiss) }).catch(() => {});
+    loadOverview();
+  }));
   overviewMeta = d;
 
   const st = d.stats;
@@ -797,6 +936,15 @@ function serverCard(s) {
     <table class="table"><tbody>${rows}</tbody></table></div>`;
 }
 
+// "mon-fri 18:55" -> "Mo–Fr" in German, "Mon–Fri" in English (display only; the config keeps the English form).
+function fmtDays(point) {
+  const parts = point.split(" ");
+  if (parts.length < 2) return t("daily");
+  const de = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So", weekdays: "Mo–Fr", weekend: "Sa, So", daily: "täglich" };
+  const en = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun", weekdays: "Mon–Fri", weekend: "Sat, Sun", daily: "daily" };
+  const map = lang === "de" ? de : en;
+  return parts.slice(0, -1).join(" ").split(",").map((g) => g.split("-").map((x) => map[x] || x).join("–")).join(", ");
+}
 function hoursSince(ts) { return ts ? Math.floor((Date.now() / 1000 - ts) / 3600) : 0; }
 const fmtClockShort = (ts) => new Date(ts * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 
@@ -916,7 +1064,9 @@ function eventRow(e) {
 
 const AUDIT_LABELS = { wake: "Wake now", sleep: "Sleep now", keep_awake: "Keep awake", switch: "Switch changed",
   config: "Settings changed", history_clear: "History deleted", test_sleep: "Sleep method tested", power_cycle: "Power cycle",
-  auto_sleep: "Auto-sleep", wake_schedule: "Scheduled wake", quiet_hours: "Quiet hours" };
+  auto_sleep: "Auto-sleep", wake_schedule: "Scheduled wake", quiet_hours: "Quiet hours",
+  token_add: "Token added", token_revoke: "Token revoked", backup: "Backup downloaded", restore: "Backup restored",
+  note: "Note", note_delete: "Note deleted", passkey_add: "Passkey added", passkey_delete: "Passkey deleted", hook: "Webhook" };
 let serverNames = {};
 const serverName = (k) => serverNames[k] || k || "";
 
@@ -963,10 +1113,12 @@ async function loadStats() {
   const ok = d.days.map((_, i) => sum(keys.map((k) => d.servers[k].wakes_ok[i])));
   const to = d.days.map((_, i) => sum(keys.map((k) => d.servers[k].wakes_timeout[i])));
   const wakeSeries = [{ name: t("Successful"), color: "var(--ok)", values: ok }, { name: t("Timeouts"), color: "var(--bad)", values: to }];
+  const notesByDay = {};
+  (d.notes || []).forEach((n) => (notesByDay[n.day] = notesByDay[n.day] || []).push((n.server ? `${d.names[n.server] || n.server}: ` : "") + n.text));
   card(t("Wakes per day"));
   bodies.push(asTable
     ? Charts.table([t("Day"), t("Successful"), t("Timeouts")], d.days.map((x, i) => [fmtDay(x, true), ok[i], to[i]]))
-    : [Charts.legend(wakeSeries), Charts.bars(d.days, wakeSeries, { fmtLabel: fmtDay })]);
+    : [Charts.legend(wakeSeries), Charts.bars(d.days, wakeSeries, { fmtLabel: fmtDay, notes: notesByDay })]);
 
   // 2. awake hours per day, one series per server
   const awake = keys.map((k, i) => ({ name: d.names[k], color: color(i), values: d.servers[k].awake_hours }));
@@ -974,7 +1126,7 @@ async function loadStats() {
   card(t("Awake hours per day"), null, anyAwake ? "" : t("Awake hours are recorded from now on (every 30 s)."));
   bodies.push(asTable
     ? Charts.table([t("Day"), ...awake.map((s) => s.name)], d.days.map((x, i) => [fmtDay(x, true), ...awake.map((s) => s.values[i].toFixed(1))]))
-    : [Charts.legend(awake), Charts.bars(d.days, awake, { fmt: (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1)), fmtLabel: fmtDay, unit: " h" })]);
+    : [Charts.legend(awake), Charts.bars(d.days, awake, { fmt: (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1)), fmtLabel: fmtDay, unit: " h", notes: notesByDay })]);
 
   // 3. boot time per wake
   const now = Date.now() / 1000, since = now - statsDays * 86400;
@@ -1087,7 +1239,30 @@ async function loadTimeline() {
   holder.appendChild(Charts.timeline(rows, d.start, d.end, { fmtClock: fmtClockShort }));
   const awake = rows.map((r) => `${r.name}: ${(r.intervals.reduce((a, [x, y]) => a + (y - x), 0) / 3600).toFixed(1)} h`).join(" · ");
   holder.insertAdjacentHTML("beforeend", `<p class="muted small">${esc(t("Awake"))}: ${esc(awake)} · ${esc(t("{n} wakes", { n: d.events.filter((e) => e.kind === "wake").length }))}</p>`);
+  renderDayNotes(d);
 }
+function renderDayNotes(d) {
+  const sel = $("#noteServer"), keep = sel.value;
+  sel.innerHTML = `<option value="">${esc(t("All servers"))}</option>` + Object.entries(d.names).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("");
+  sel.value = keep;
+  $("#dayNotes").innerHTML = (d.notes || []).map((n) => `<div class="note"><span class="note-icon">✎</span>
+    ${n.server ? `<b>${esc(d.names[n.server] || n.server)}:</b> ` : ""}${esc(n.text)} <span class="muted small">${esc(n.author || "")}</span>
+    ${isAdmin() ? `<button type="button" class="small ghost danger" data-note-del="${n.id}">×</button>` : ""}</div>`).join("");
+  $$("[data-note-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(t("Delete this note?"))) return;
+    await api("notes/" + b.dataset.noteDel, { method: "DELETE" }).catch((err) => toast(err.message));
+    loadStats();
+  }));
+}
+$("#addNote").addEventListener("click", async () => {
+  const text = $("#noteText").value.trim();
+  if (!text) return;
+  try {
+    await api("notes", { method: "POST", body: { day: $("#tlDay").value || isoDay(new Date()), text, server: $("#noteServer").value } });
+    $("#noteText").value = "";
+    loadStats();
+  } catch (err) { toast(err.message); }
+});
 function shiftDay(n) {
   const input = $("#tlDay");
   const day = new Date((input.value || isoDay(new Date())) + "T12:00:00");
@@ -1173,7 +1348,86 @@ async function loadSettings() {
     : `<div class="notice warn">${t("The config file is read-only – mount it without <code>:ro</code> to save changes here.")}</div>`;
   $("#saveBtn").disabled = !d.writable;
   renderConfig(d.config);
+  loadTokens(); loadPasskeys();
 }
+
+// ------------------------------------------------------- API tokens ----
+const SCOPE_HELP = { status: "read status", wake: "wake via /check", metrics: "Prometheus", control: "wake, sleep, switches (HA integration)",
+  hook: "webhook (Sonarr, Radarr)", relay: "wake relay", peer: "second instance" };
+async function loadTokens() {
+  let d;
+  try { d = await api("tokens"); } catch (err) { $("#tokenList").innerHTML = `<tbody><tr><td class="error">${esc(err.message)}</td></tr></tbody>`; return; }
+  if (!$("#tokenScopes").children.length)
+    $("#tokenScopes").innerHTML = d.scopes.map((sc) => `<label class="check" title="${esc(t(SCOPE_HELP[sc] || sc))}"><input type="checkbox" value="${sc}"> <span class="mono">${sc}</span> <span class="muted small">${esc(t(SCOPE_HELP[sc] || ""))}</span></label>`).join("");
+  $("#tokenList").innerHTML = (d.tokens.length
+    ? `<thead><tr><th>${t("Name")}</th><th>${t("Permissions")}</th><th>${t("Last used")}</th><th></th></tr></thead><tbody>` +
+      d.tokens.map((x) => `<tr><td><b>${esc(x.name)}</b> <span class="muted mono">${esc(x.hint)}</span></td><td class="mono">${esc(x.scopes.join(", "))}</td>
+        <td>${x.last_used ? ago(x.last_used) : "–"}</td><td><button type="button" class="small ghost danger" data-revoke="${esc(x.name)}">${t("Revoke")}</button></td></tr>`).join("") + "</tbody>"
+    : `<tbody><tr><td class="muted">${t("No tokens yet.")}</td></tr></tbody>`) +
+    (d.legacy ? `<tfoot><tr><td colspan="4" class="muted small">${t("The old api_token (WAKE_API_TOKEN) is set as well and may do everything.")}</td></tr></tfoot>` : "");
+  $$("[data-revoke]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(t("Revoke the token {name}? Scripts using it stop working.", { name: b.dataset.revoke }))) return;
+    try { await api("tokens/" + encodeURIComponent(b.dataset.revoke), { method: "DELETE" }); toast(t("Token revoked")); } catch (err) { toast(err.message); }
+    loadTokens();
+  }));
+}
+$("#createToken").addEventListener("click", async () => {
+  const scopes = $$("#tokenScopes input:checked").map((c) => c.value);
+  try {
+    const d = await api("tokens", { method: "POST", body: { name: $("#tokenName").value.trim(), scopes } });
+    $("#tokenResult").innerHTML = `${esc(t("Copy it now – it is not shown again:"))} <code class="token-value">${esc(d.token)}</code>`;
+    $("#tokenName").value = "";
+    $$("#tokenScopes input").forEach((c) => { c.checked = false; });
+    loadTokens();
+  } catch (err) { $("#tokenResult").innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+});
+
+// ---------------------------------------------------------- passkeys ----
+async function loadPasskeys() {
+  let d;
+  try { d = await api("passkeys"); } catch (_) { return; }
+  $("#addPasskey").disabled = !d.available;
+  $("#passkeyList").innerHTML = !d.available ? `<tbody><tr><td class="muted">${t("Passkeys are only available with the password login (DASHBOARD_PASSWORD).")}</td></tr></tbody>`
+    : d.passkeys.length ? `<thead><tr><th>${t("Name")}</th><th>${t("Created")}</th><th>${t("Last used")}</th><th></th></tr></thead><tbody>` +
+      d.passkeys.map((p) => `<tr><td>${esc(p.name)}</td><td>${fmtTime(p.created)}</td><td>${p.last_used ? ago(p.last_used) : "–"}</td>
+        <td><button type="button" class="small ghost danger" data-pk-del="${esc(p.id)}" data-name="${esc(p.name)}">${t("Remove")}</button></td></tr>`).join("") + "</tbody>"
+      : `<tbody><tr><td class="muted">${t("No passkeys yet.")}</td></tr></tbody>`;
+  $$("[data-pk-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(t("Delete passkey {name}?", { name: b.dataset.name }))) return;
+    await api("passkeys/" + encodeURIComponent(b.dataset.pkDel), { method: "DELETE" }).catch((err) => toast(err.message));
+    loadPasskeys();
+  }));
+}
+$("#addPasskey").addEventListener("click", async () => {
+  const out = $("#passkeyResult");
+  out.textContent = "";
+  if (!window.isSecureContext || !navigator.credentials) { out.textContent = t("Passkeys need HTTPS (or localhost)."); return; }
+  try {
+    const o = await rawApi("passkeys/register/options");
+    const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: b64u.dec(o.challenge), user: { ...o.user, id: b64u.dec(o.user.id) },
+      excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: b64u.dec(c.id) })) } });
+    await api("passkeys/register", { method: "POST", body: { credential: credentialJSON(cred), name: $("#passkeyName").value.trim() } });
+    $("#passkeyName").value = "";
+    toast(t("Passkey added"));
+    loadPasskeys();
+  } catch (err) { out.innerHTML = `<span class="error">${esc(err.name === "NotAllowedError" ? t("Passkey sign-in was cancelled.") : err.message)}</span>`; }
+});
+
+// ------------------------------------------------------------ backup ----
+$("#restoreFile").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  const what = $("#restoreWhat").value;
+  const label = { all: t("config and history"), config: t("Only the config"), history: t("Only the history") }[what];
+  if (!confirm(t("Restore this backup? The current {what} is replaced.", { what: label }))) return;
+  const form = new FormData();
+  form.append("file", file); form.append("what", what);
+  const res = await fetch("api/restore", { method: "POST", body: form, headers: { "X-Requested-With": "wake-dashboard" }, credentials: "same-origin" });
+  const d = await res.json().catch(() => ({}));
+  $("#restoreResult").innerHTML = res.ok ? esc(t("Restored: {what}", { what: d.restored.join(", ") })) : `<span class="error">${esc(t(d.error || res.statusText))}</span>`;
+  if (res.ok) loadSettings();
+});
 
 function renderConfig(cfg) {
   const holder = $("#serverForms");
@@ -1182,6 +1436,13 @@ function renderConfig(cfg) {
   $("#ignorePaths").value = (cfg.forward_auth.ignore_wake_paths || []).join("\n");
   $("#ignoreUAs").value = (cfg.forward_auth.ignore_wake_user_agents || []).join("\n");
   $("#waitingPage").checked = cfg.forward_auth.waiting_page !== false;
+  $("#waitTitle").value = cfg.forward_auth.waiting_page_title || "";
+  $("#waitText").value = cfg.forward_auth.waiting_page_text || "";
+  $("#waitLogo").value = cfg.forward_auth.waiting_page_logo || "";
+  const prim = cfg.primary || {};
+  $("#primaryUrl").value = prim.url || ""; $("#primaryToken").value = prim.token || ""; $("#primaryName").value = prim.name || "";
+  $("#groupServers").value = Object.entries((cfg.dashboard || {}).group_servers || {}).map(([g, v]) => `${g}: ${v.join(", ")}`).join("\n");
+  $("#updateCheck").checked = !!cfg.update_check;
   $("#wakeLimit").value = cfg.forward_auth.wake_limit_per_day || "";
   const gqe = cfg.forward_auth.quiet_hours_except || {};
   $("#qeProxies").value = (gqe.proxies || []).join(", "); $("#qeClients").value = (gqe.clients || []).join(", ");
@@ -1328,14 +1589,17 @@ function serviceRow(key, v) {
   return tr;
 }
 
-const BUSY_TYPES = { jellyfin: "Jellyfin (playback, tasks)", command: "Command over SSH (exit 0 = busy)", homeassistant: "Home Assistant entity" };
+const BUSY_TYPES = { jellyfin: "Jellyfin (playback, tasks)", command: "Command over SSH (exit 0 = busy)", homeassistant: "Home Assistant entity",
+  sonarr: "Sonarr (queue)", radarr: "Radarr (queue)" };
 function busyRow(c) {
   const tr = document.createElement("tr");
   const render = () => {
     const type = $("[data-b=type]", tr).value;
     const cell = $(".busy-fields", tr);
     const v = (f) => esc(c[f] ?? "");
-    cell.innerHTML = type === "jellyfin"
+    cell.innerHTML = type === "sonarr" || type === "radarr"
+      ? `<div class="grid2"><input data-b="url" placeholder="http://192.168.7.10:${type === "sonarr" ? 8989 : 7878}" value="${v("url")}"><input data-b="api_key" type="password" autocomplete="off" placeholder="${esc(t("API key"))}" value="${v("api_key")}"></div>`
+      : type === "jellyfin"
       ? `<div class="grid2"><input data-b="url" placeholder="http://192.168.7.10:8096" value="${v("url")}"><input data-b="api_key" type="password" autocomplete="off" placeholder="${esc(t("API key"))}" value="${v("api_key")}"></div>
          <label class="check"><input type="checkbox" data-b="include_paused" ${c.include_paused === false ? "" : "checked"}> ${t("Count paused playback")}</label>`
       : type === "command"
@@ -1356,6 +1620,7 @@ function collectBusy(node) {
     const type = g("type");
     if (type === "jellyfin") return g("url") ? { type, url: g("url"), api_key: g("api_key"), include_paused: g("include_paused") } : null;
     if (type === "command") return g("command") ? { type, command: g("command") } : null;
+    if (type === "sonarr" || type === "radarr") return g("url") ? { type, url: g("url"), api_key: g("api_key") } : null;
     return g("entity_id") ? { type, entity_id: g("entity_id"), state: g("state") || "on" } : null;
   }).filter(Boolean);
 }
@@ -1438,6 +1703,19 @@ function collectConfig() {
     ...collectGlobal(),
   };
 }
+function collectExtras(cfg) {
+  Object.assign(cfg.forward_auth, { waiting_page_title: $("#waitTitle").value.trim(), waiting_page_text: $("#waitText").value.trim(),
+    waiting_page_logo: $("#waitLogo").value.trim() });
+  cfg.primary = { url: $("#primaryUrl").value.trim(), token: $("#primaryToken").value.trim(), name: $("#primaryName").value.trim() };
+  const groups = {};
+  $("#groupServers").value.split("\n").forEach((l) => {
+    const i = l.indexOf(":");
+    if (i > 0) groups[l.slice(0, i).trim()] = l.slice(i + 1).split(/[\s,]+/).map((x) => x.toLowerCase()).filter(Boolean);
+  });
+  cfg.dashboard = { group_servers: groups };
+  cfg.update_check = $("#updateCheck").checked;
+  return cfg;
+}
 
 function serverFromForm(node) {
   const val = (f) => $(`[data-f="${f}"]`, node).value.trim();
@@ -1510,6 +1788,7 @@ function setSettingsMode(mode) {
   $("#settingsForm").classList.toggle("hidden", mode !== "form");
   $("#yamlView").classList.toggle("hidden", mode !== "yaml");
   $("#diagView").classList.toggle("hidden", mode !== "diagnose");
+  $("#extraCards").classList.toggle("hidden", mode !== "form");
   if (mode === "yaml") loadYaml(); else if (mode === "diagnose") runDiagnose(); else loadSettings();
 }
 $$("[data-mode]").forEach((b) => b.addEventListener("click", () => setSettingsMode(b.dataset.mode)));
@@ -1603,7 +1882,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#saveError").textContent = "";
   let cfg;
-  try { cfg = collectConfig(); } catch (err) { $("#saveError").textContent = err.message; return; }
+  try { cfg = collectExtras(collectConfig()); } catch (err) { $("#saveError").textContent = err.message; return; }
   $("#saveBtn").disabled = true;
   try {
     const d = await api("config", { method: "PUT", body: cfg });
@@ -1628,6 +1907,7 @@ applyPrefs();
     $("#ssoRetry").classList.toggle("hidden", d.password);
     $("#password").classList.toggle("hidden", !d.password);
     $("#loginForm button[type=submit]").classList.toggle("hidden", !d.password);
+    $("#passkeyLogin").classList.toggle("hidden", !d.passkeys);
     d.authenticated ? showMain() : showLogin(d.password ? undefined : t("Password login is off – sign in through your SSO portal."));
   } catch (err) {
     const disabled = /disabled/i.test(err.message);

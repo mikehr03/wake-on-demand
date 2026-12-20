@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS energy (
 CREATE TABLE IF NOT EXISTS config_versions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, source TEXT, text TEXT NOT NULL
 );
+-- Notes on a day ("BIOS update", "new disk"), shown in the charts. Never pruned.
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, server TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL, author TEXT, ts REAL NOT NULL
+);
+-- Passkeys (WebAuthn) for the password login.
+CREATE TABLE IF NOT EXISTS passkeys (
+    id TEXT PRIMARY KEY, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0,
+    name TEXT, created REAL NOT NULL, last_used REAL
+);
 """
 CONFIG_VERSIONS_KEPT = 50
 
@@ -240,6 +250,11 @@ class EventStore:
         with self._lock:
             row = self._db.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
         return row[0] if row else default
+
+    def kv_keys(self, prefix: str) -> list[str]:
+        with self._lock:
+            return [r[0] for r in self._db.execute("SELECT key FROM kv WHERE key LIKE ? ORDER BY key",
+                                                   (prefix.replace("%", "") + "%",))]
 
     def kv_set(self, key: str, value: str) -> None:
         with self._lock:
@@ -750,6 +765,107 @@ class EventStore:
         with self._lock:
             row = self._db.execute("SELECT text FROM config_versions WHERE id = ?", (vid,)).fetchone()
         return row[0] if row else None
+
+    # -- notes on days -------------------------------------------------------------------- #
+    def add_note(self, day: str, text: str, server: str = "", author: str = "") -> int:
+        time.strptime(day, "%Y-%m-%d")   # ValueError for a bad day
+        with self._lock:
+            cur = self._db.execute("INSERT INTO notes (day, server, text, author, ts) VALUES (?, ?, ?, ?, ?)",
+                                   (day, _clip(server, 100), _clip(text, 300), _clip(author, 200), time.time()))
+            return int(cur.lastrowid)
+
+    def delete_note(self, note_id: int) -> bool:
+        with self._lock:
+            return self._db.execute("DELETE FROM notes WHERE id = ?", (note_id,)).rowcount > 0
+
+    def notes(self, first_day: str = "", last_day: str = "9999") -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT id, day, server, text, author FROM notes WHERE day >= ? AND day <= ? "
+                                    "ORDER BY day, id", (first_day, last_day)).fetchall()
+        return [{"id": r[0], "day": r[1], "server": r[2], "text": r[3], "author": r[4] or ""} for r in rows]
+
+    # -- wake patterns (for suggested scheduled wakes) ------------------------------------------ #
+    def wake_pattern(self, weeks: int = 4, now: float | None = None) -> list[tuple[str, int, int, int]]:
+        """(server, weekday, week number, minute of day) of the first request wake per server, day and hour."""
+        now = now or time.time()
+        since = now - weeks * 7 * 86400
+        with self._lock:
+            rows = self._db.execute("SELECT ts, server FROM events WHERE kind = 'wake' AND source = 'request' "
+                                    "AND ts >= ? ORDER BY ts", (since,)).fetchall()
+        seen: set[tuple] = set()
+        out = []
+        for ts, server in rows:
+            lt = time.localtime(ts)
+            week = int((now - ts) // (7 * 86400))
+            key = (server, lt.tm_yday, lt.tm_hour)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((server or "", lt.tm_wday, week, lt.tm_hour * 60 + lt.tm_min))
+        return out
+
+    # -- passkeys --------------------------------------------------------------------------- #
+    def passkeys(self) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT id, public_key, sign_count, name, created, last_used FROM passkeys "
+                                    "ORDER BY created").fetchall()
+        return [{"id": r[0], "public_key": bytes(r[1]), "sign_count": r[2], "name": r[3] or "", "created": r[4],
+                 "last_used": r[5]} for r in rows]
+
+    def add_passkey(self, cred_id: str, public_key: bytes, sign_count: int, name: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO passkeys (id, public_key, sign_count, name, created) "
+                             "VALUES (?, ?, ?, ?, ?)", (cred_id, public_key, sign_count, _clip(name, 100), time.time()))
+
+    def use_passkey(self, cred_id: str, sign_count: int) -> None:
+        with self._lock:
+            self._db.execute("UPDATE passkeys SET sign_count = ?, last_used = ? WHERE id = ?",
+                             (sign_count, time.time(), cred_id))
+
+    def delete_passkey(self, cred_id: str) -> bool:
+        with self._lock:
+            return self._db.execute("DELETE FROM passkeys WHERE id = ?", (cred_id,)).rowcount > 0
+
+    # -- backup / restore -------------------------------------------------------------------- #
+    def backup_bytes(self) -> bytes:
+        """A consistent copy of the whole database (works while the app keeps writing)."""
+        import os
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".sqlite")
+        os.close(fd)
+        try:
+            dest = sqlite3.connect(tmp)
+            with self._lock:
+                self._db.backup(dest)
+            dest.close()
+            with open(tmp, "rb") as fh:
+                return fh.read()
+        finally:
+            os.unlink(tmp)
+
+    def restore_bytes(self, data: bytes) -> None:
+        """Replace the whole database with a backup (from backup_bytes)."""
+        import os
+        import tempfile
+        if not data.startswith(b"SQLite format 3\x00"):
+            raise ValueError("not an SQLite database")
+        fd, tmp = tempfile.mkstemp(suffix=".sqlite")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+            src = sqlite3.connect(tmp)
+            try:
+                tables = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                if "events" not in tables or "kv" not in tables:
+                    raise ValueError("this database is not a wake-on-demand history")
+                with self._lock:
+                    src.backup(self._db)
+                    self._db.executescript(SCHEMA)   # tables that are newer than the backup
+                    self._suppress_rows.clear()
+            finally:
+                src.close()
+        finally:
+            os.unlink(tmp)
 
     def metric_counts(self) -> dict:
         with self._lock:
