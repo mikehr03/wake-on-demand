@@ -927,6 +927,23 @@ class EventStore:
             out.append((server or "", lt.tm_wday, week, lt.tm_hour * 60 + lt.tm_min))
         return out
 
+    def used_wakes(self, weeks: int = 6, now: float | None = None) -> dict[str, list[float]]:
+        """Per server: times of wakes by a request or DNS lookup that were not false wakes (for predict)."""
+        now = now or time.time()
+        with self._lock:
+            rows = self._db.execute("SELECT ts, server FROM events WHERE kind = 'wake' AND source IN "
+                                    "('request', 'dns') AND COALESCE(verdict, '') != 'false' AND ts >= ?",
+                                    (now - weeks * 7 * 86400,)).fetchall()
+        out: dict[str, list[float]] = {}
+        for ts, server in rows:
+            out.setdefault(server or "", []).append(ts)
+        return out
+
+    def first_event_ts(self) -> float | None:
+        with self._lock:
+            row = self._db.execute("SELECT MIN(ts) FROM events").fetchone()
+        return row[0] if row and row[0] else None
+
     # -- passkeys --------------------------------------------------------------------------- #
     def passkeys(self) -> list[dict]:
         with self._lock:

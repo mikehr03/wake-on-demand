@@ -68,6 +68,9 @@
           "false": "mdi:alarm-off",
           "used": "mdi:account-check"
         }
+      },
+      "predicted_use": {
+        "default": "mdi:crystal-ball"
       }
     },
     "switch": {

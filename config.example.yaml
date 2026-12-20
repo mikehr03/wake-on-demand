@@ -83,6 +83,13 @@ servers:
     #   devices: [/dev/sda, /dev/nvme0]   # empty = smartctl --scan
     #   sudo: true                  # run smartctl through sudo -n
     #   min_hours: 12               # check at most this often
+    # predict: true                 # learn from the history when it is needed and wake shortly before
+    # predict:                      # or with options
+    #   prewake: true
+    #   lead_minutes: 10
+    #   early_sleep_minutes: 15     # outside the usual times: sleep after 15 min idle
+    #   min_share: 0.5              # "usual" = used in at least half of the weeks
+    #   weeks: 6
 
     services:                      # service keys must be unique across all servers
       jellyfin:
@@ -156,7 +163,7 @@ forward_auth:
 #       token: ""        # ntfy access token, Gotify app token or webhook bearer token
 #   actions:             # ntfy buttons (keep awake 2 h, sleep, cancel/re-run job)
 #     url: https://wake.example.com   # address of wake-on-demand that your phone can reach
-#     token: ""          # /v1 token with the scopes wake, sleep and jobs
+#     token: ""          # /v1 token with the permission control
 
 # Optional: more notification events (defaults in brackets):
 #   on_sleep (false), on_sleep_failed (true), on_awake_long (true)
@@ -269,6 +276,19 @@ forward_auth:
 #       window: "00:00-06:00"         # of this window (price forecast from energy.price_sensor;
 #       hours: 2                      # without a forecast: at the start of the window)
 #     steps: [wake, {command: "zpool scrub tank"}, wait_idle, sleep]
+#     then: [import]                  # start these jobs after a run without errors
+# Ready-made jobs: Settings → Jobs → "Add from template" (night import, offsite backup,
+# update window, ZFS scrub).
+
+# Optional: wake on a DNS lookup. Reads the AdGuard Home query log; when a device resolves the
+# hostname of a service, the server starts a few seconds before the first request.
+# dns_prewake:
+#   url: http://192.168.7.4:3000
+#   username: admin
+#   password: ""
+#   clients: []                       # only these devices (IPs or networks); empty = all
+#   ignore_clients: ["192.168.7.67"]  # e.g. the reverse proxy, which resolves names too
+#   interval_seconds: 5
 
 # Optional: a simple status page for the family at /family (only from the home network).
 # family_page:

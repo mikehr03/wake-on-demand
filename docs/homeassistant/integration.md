@@ -38,10 +38,27 @@ One device per server (linked to one device for the instance):
 | `sensor.<server>_energy_of_the_last_wake` | Wh from the wake until it slept again, attribute `cost`. Only with a power sensor. |
 | `sensor.<server>_<job>` | Status of each job (`never`, `running`, `ok`, `error`, `cancelled`) with step, current step, message and next run as attributes. |
 | `button.<server>_<job>_run_now` / `_cancel` | Start or cancel the job. |
+| `sensor.<server>_predicted_use` | Only with `predict` on the server: when it is usually needed next. Attributes `share`, `usual`, `weeks`. |
 | `binary_sensor.<server>_disk_problem` | Only with `smart` on the server: the last SMART check found a problem. Attributes `checked`, `disks`, `warnings`, `max_temperature`. |
 | `binary_sensor.wake_on_demand_on_battery`, `_someone_home` | Only with UPS or presence configured. |
 
 Diagnostic sensors: last and typical boot time, idle time, quiet hours.
+
+## Lovelace card
+
+The integration ships a card and loads it in every dashboard, so no resource needs to be added.
+Edit a dashboard → Add card → "Wake on Demand", or in YAML:
+
+```yaml
+type: custom:wake-on-demand-card
+entity: sensor.big_status   # any entity of the server's device
+name: Big                   # optional
+show_jobs: true             # optional
+```
+
+It shows the status, a boot progress bar while it wakes (from the typical boot time), power,
+energy and cost today, a disk warning, the prediction, each job with its state and a run or
+cancel button, and the buttons wake, sleep and keep awake for 2 hours.
 
 ## Actions
 

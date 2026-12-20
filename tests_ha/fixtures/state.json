@@ -72,6 +72,16 @@
         ],
         "error": "",
         "max_temperature": 41
+      },
+      "prediction": {
+        "next_use": 1766257200,
+        "next_share": 0.83,
+        "usual": [
+          "fri 19–23",
+          "sat 18–23"
+        ],
+        "weeks": 6,
+        "quiet_ahead": false
       }
     },
     "nas": {
@@ -110,7 +120,8 @@
       },
       "typical_boot_seconds": null,
       "waking": false,
-      "watts": null
+      "watts": null,
+      "prediction": null
     }
   },
   "someone_home": null,

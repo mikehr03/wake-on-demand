@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
@@ -21,11 +24,31 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type WodConfigEntry = ConfigEntry[WodCoordinator]
 
+LOG = logging.getLogger(__name__)
+CARD_URL = "/wake_on_demand/wake-on-demand-card.js"
+CARD_FILE = Path(__file__).parent / "frontend" / "wake-on-demand-card.js"
+CARD_VERSION = "1.6.0"
+
 TARGET = vol.Schema({vol.Required(ATTR_DEVICE_ID): vol.All(cv.ensure_list, [cv.string])}, extra=vol.ALLOW_EXTRA)
 KEEP_AWAKE = TARGET.extend({vol.Required("hours"): vol.All(vol.Coerce(float), vol.Range(min=-1, max=8760))})
 
 
+async def _register_card(hass: HomeAssistant) -> None:
+    """Serve the Lovelace card and load it in every dashboard (no resource to add by hand)."""
+    if getattr(hass, "http", None) is None:   # e.g. in tests without the web server
+        return
+    try:
+        from homeassistant.components.frontend import add_extra_js_url
+        from homeassistant.components.http import StaticPathConfig
+
+        await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), True)])
+        add_extra_js_url(hass, f"{CARD_URL}?v={CARD_VERSION}")
+    except Exception as err:  # noqa: BLE001 - the card is a bonus, the integration must still load
+        LOG.warning("Wake on Demand card not registered: %s", err)
+
+
 async def async_setup(hass: HomeAssistant, config) -> bool:
+    await _register_card(hass)
     async def resolve(call: ServiceCall) -> list[tuple[WodCoordinator, str]]:
         registry = dr.async_get(hass)
         found = []

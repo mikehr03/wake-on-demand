@@ -97,6 +97,9 @@ SENSORS = (
                          state_class=SensorStateClass.TOTAL_INCREASING, suggested_display_precision=2,
                          value=lambda s: s.get("energy_today_kwh"),
                          present=lambda s: s.get("energy_today_kwh") is not None),
+    WodSensorDescription(key="predicted_use", device_class=SensorDeviceClass.TIMESTAMP,
+                         value=lambda s: _ts((s.get("prediction") or {}).get("next_use")),
+                         present=lambda s: s.get("prediction") is not None),
     WodSensorDescription(key="cost_today", device_class=SensorDeviceClass.MONETARY, suggested_display_precision=2,
                          value=lambda s: s.get("cost_today"), present=lambda s: s.get("cost_today") is not None),
 )
@@ -130,6 +133,10 @@ class ServerSensor(WodServerEntity, SensorEntity):
         if self.entity_description.key == "keep_awake_until":
             stamp = _ts(self.server.get("keep_awake_until"))
             return {"until_stopped": bool(stamp) and _until(self.server.get("keep_awake_until")) is None}
+        if self.entity_description.key == "predicted_use":
+            p = self.server.get("prediction") or {}
+            return {"share": p.get("next_share"), "usual": p.get("usual"), "weeks": p.get("weeks"),
+                    "usually_idle_now": p.get("quiet_ahead")}
         if self.entity_description.key == "last_wake":
             return {"result": self.server.get("last_wake_status")}
         if self.entity_description.key == "last_wake_energy":
@@ -158,4 +165,4 @@ class JobSensor(WodJobEntity, SensorEntity):
         return {"step": last.get("step"), "steps": last.get("steps"), "current": last.get("current") or None,
                 "message": last.get("message") or None, "started": _ts(last.get("started")),
                 "finished": _ts(last.get("finished")), "next_run": _ts(self.job.get("next_run")),
-                "plan": self.job.get("steps")}
+                "plan": self.job.get("steps"), "job": self.job_key}

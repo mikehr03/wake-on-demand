@@ -143,7 +143,7 @@ class Ledger:
 
     # -- output ------------------------------------------------------------------ #
     def verdict(self, s: Session) -> str:
-        if s.source != "request" or not s.seen_up or self.threshold <= 0:
+        if s.source not in ("request", "dns") or not s.seen_up or self.threshold <= 0:
             return ""
         if s.held:
             return "used"

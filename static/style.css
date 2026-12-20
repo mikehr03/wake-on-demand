@@ -233,3 +233,11 @@ details.pr4 > summary { font-weight: 600; cursor: pointer; }
 .bad-text { color: var(--bad, #d55); }
 #jobsYaml { width: 100%; }
 .job .row-between { align-items: flex-start; gap: 8px; } .job .row-between button { white-space: nowrap; }
+
+/* usage pattern (prediction) */
+.usage { margin: 10px 0 14px; overflow-x: auto; }
+.heat { border-collapse: separate; border-spacing: 2px; font-size: 11px; margin-top: 4px; }
+.heat th { font-weight: 400; color: var(--muted, #888); padding: 0 3px; text-align: right; }
+.heat thead th { text-align: left; }
+.heat td { width: 16px; height: 14px; border-radius: 3px; background: color-mix(in srgb, var(--accent, #4a8) calc(var(--v) * 100%), var(--border, #8882)); }
+#usageCard[hidden] { display: none !important; }

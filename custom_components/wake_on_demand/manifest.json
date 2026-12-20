@@ -1,8 +1,10 @@
 {
   "domain": "wake_on_demand",
   "name": "Wake on Demand",
+  "after_dependencies": ["frontend"],
   "codeowners": ["@mikehr03"],
   "config_flow": true,
+  "dependencies": ["http"],
   "documentation": "https://github.com/mikehr03/wake-on-demand/blob/main/docs/homeassistant/integration.md",
   "integration_type": "hub",
   "iot_class": "local_polling",

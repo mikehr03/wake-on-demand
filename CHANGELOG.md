@@ -15,6 +15,14 @@ All notable changes to wake-on-demand. New options are always off until you conf
 - **Config backup to Git** (`config_backup: {repo, token}`): every saved change becomes a commit in a GitHub, Gitea or Forgejo repository, secrets masked unless `secrets: true`. "Back up now" in the settings.
 - **More Prometheus metrics**: energy, cost and false wakes per server, job runs, running jobs and their last duration, quarantined clients, disk health and temperature. The Grafana dashboard has panels for them.
 
+### Smarter waking and jobs
+
+- **Job templates** (Settings → Jobs → "Add from template"): night import, offsite backup, update window and ZFS scrub in the cheapest hours, inserted for the chosen server with placeholders to fill in.
+- **Job chains** (`then: [offsite_backup]` on a job): after a run without errors the next jobs start, e.g. first the import, then the backup. Loops and unknown jobs are refused.
+- **Sleep prediction** (`predict:` per server): learns from the used wakes of the last weeks (false wakes don't count) when a server is usually needed. It wakes it `lead_minutes` before the usual time and, with `early_sleep_minutes`, lets it sleep sooner when it is usually not needed. Overview line "Usually needed", heatmap "Usage pattern" under Statistics, sensor "Predicted use" in the HACS integration.
+- **Wake on a DNS lookup** (`dns_prewake:`): reads the AdGuard Home query log and starts the server as soon as a device resolves the hostname of a service – a few seconds earlier than the first request. Quiet hours, UPS, wake limit and quarantine apply; these wakes are judged by the ledger like requests. "Test connection" in the settings.
+- **Lovelace card** `custom:wake-on-demand-card`: status, boot progress, power and cost, disk warning, prediction, jobs with run/cancel and wake/sleep/keep-awake buttons for one server. The HACS integration loads it itself.
+
 ### Fixed
 
 - The self-check no longer reads the whole Home Assistant state list (it can be many MB on large installations and was reported as "not reachable"): it asks `/api/` and then each entity on its own.

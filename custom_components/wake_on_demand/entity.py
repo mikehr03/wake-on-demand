@@ -80,6 +80,10 @@ class WodJobEntity(CoordinatorEntity[WodCoordinator]):
     def available(self) -> bool:
         return super().available and bool(self.job)
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"job": self.job_key}   # lets the Lovelace card pair run/cancel buttons with the job
+
 
 class WodHubEntity(CoordinatorEntity[WodCoordinator]):
     _attr_has_entity_name = True

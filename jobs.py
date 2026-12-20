@@ -19,6 +19,9 @@
           - sabnzbd: {url: http://192.168.1.20:8080, api_key: "...", action: pause_pp}
           - sleep
 
+A job can start other jobs when it finished without error: ``then: [backup]`` (e.g. first the
+import, then the offsite backup). TEMPLATES holds ready-made jobs for the dashboard.
+
 Other steps: ``http: {url, method, headers, body, expect}``, ``homeassistant: {service,
 entity_id, data}`` and ``wait: 60`` (seconds). ``optional: true`` on a step lets the job
 go on when it fails. While a job runs, auto-sleep leaves its server alone.
@@ -89,6 +92,68 @@ class Job:
     schedule: tuple[timeplan.Point, ...] = ()
     on_error: str = "stay"
     cheapest: prices.Cheapest | None = None
+    then: tuple[str, ...] = ()       # jobs to start after a run without error
+
+
+# Ready-made jobs for the dashboard ("Add from template"). SERVER is replaced by the chosen server.
+TEMPLATES: dict[str, dict] = {
+    "night_import": {
+        "name": "Night import",
+        "description": "Wake at night, let SABnzbd post-process, wait until SABnzbd, Sonarr and Radarr are idle, sleep.",
+        "job": {"name": "Night import", "server": "SERVER", "schedule": "daily 03:00", "on_error": "sleep",
+                "steps": ["wake", {"command": "mountpoint -q /mnt/media"},
+                          {"sabnzbd": {"url": "http://SABNZBD:8080", "api_key": "KEY", "action": "resume_pp"}},
+                          {"wait_idle": {"checks": [{"type": "sabnzbd", "url": "http://SABNZBD:8080", "api_key": "KEY"},
+                                                    {"type": "sonarr", "url": "http://SONARR:8989", "api_key": "KEY"},
+                                                    {"type": "radarr", "url": "http://RADARR:7878", "api_key": "KEY"}],
+                                         "timeout_minutes": 240}},
+                          {"sabnzbd": {"url": "http://SABNZBD:8080", "api_key": "KEY", "action": "pause_pp"}},
+                          "sleep"]},
+    },
+    "offsite_backup": {
+        "name": "Offsite backup",
+        "description": "Wake once a week, run restic (or rsync) to the offsite target, check it, sleep.",
+        "job": {"name": "Offsite backup", "server": "SERVER", "schedule": "sun 04:00", "on_error": "sleep",
+                "steps": ["wake", {"command": "restic backup /data --tag offsite", "name": "restic backup"},
+                          {"command": "restic check", "optional": True}, "sleep"]},
+    },
+    "update_window": {
+        "name": "Update window",
+        "description": "Wake on Saturday morning, install updates, pull new containers, check the service, sleep.",
+        "job": {"name": "Update window", "server": "SERVER", "schedule": "sat 05:00", "on_error": "stay",
+                "steps": ["wake", {"command": "sudo -n apt-get update -q && sudo -n apt-get -y -q upgrade",
+                                   "name": "apt upgrade"},
+                          {"command": "cd /opt/stack && docker compose pull -q && docker compose up -d",
+                           "name": "docker compose pull", "optional": True},
+                          {"wait": 120}, {"http": {"url": "http://SERVER_IP:8096/health"}}, "sleep"]},
+    },
+    "zfs_scrub": {
+        "name": "ZFS scrub in the cheapest hours",
+        "description": "Scrub the pool once a night in the cheapest 3 hours between midnight and 7, then sleep.",
+        "job": {"name": "ZFS scrub", "server": "SERVER", "cheapest": {"window": "00:00-07:00", "hours": 3},
+                "steps": ["wake", {"command": "zpool scrub -w tank", "name": "zpool scrub"}, "sleep"]},
+    },
+}
+
+
+def templates(server: str = "SERVER") -> list[dict]:
+    """The templates as YAML snippets for one server."""
+    import yaml
+
+    def fill(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {k: fill(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [fill(x) for x in v]
+        return server if v == "SERVER" else v
+
+    out = []
+    for key, t in TEMPLATES.items():
+        job = fill(t["job"])
+        out.append({"key": key, "name": t["name"], "description": t["description"], "job": job,
+                    "yaml": yaml.safe_dump({key: job}, sort_keys=False, allow_unicode=True,
+                                           default_flow_style=False)})
+    return out
 
 
 def _url(value: Any, where: str) -> str:
@@ -208,9 +273,28 @@ def parse_jobs(raw: Any, servers: dict) -> dict[str, Job]:
             cheapest = prices.parse_cheapest(j.get("cheapest"), f"{where}.cheapest")
         except (timeplan.RuleError, prices.PriceError) as err:
             raise JobError(str(err)) from None
+        then = j.get("then") or []
+        if isinstance(then, str):
+            then = [t for t in then.replace(",", " ").split() if t]
+        if not isinstance(then, list):
+            raise JobError(f"{where}.then must be a job key or a list of job keys")
         out[k] = Job(k, str(j.get("name") or k).strip()[:80], server.key,
                      tuple(parse_step(s, f"{where}.steps[{i}]", server) for i, s in enumerate(steps)),
-                     schedule, on_error, cheapest)
+                     schedule, on_error, cheapest, tuple(str(t).strip().lower() for t in then))
+    for k, job in out.items():
+        for t in job.then:
+            if t not in out:
+                raise JobError(f"jobs.{k}.then: unknown job {t}")
+            if t == k:
+                raise JobError(f"jobs.{k}.then: a job cannot start itself")
+    # no cycles: import → backup → import would never end
+    def visit(k: str, path: tuple) -> None:
+        for t in out[k].then:
+            if t in path:
+                raise JobError(f"jobs: the chain {' → '.join(path + (t,))} is a loop")
+            visit(t, path + (t,))
+    for k in out:
+        visit(k, (k,))
     return out
 
 
@@ -285,7 +369,7 @@ class JobRunner:
                 nxt = cheap["start"]
             out[key] = {"name": job.name, "server": job.server, "steps": [s.describe() for s in job.steps],
                         "schedule": [str(p) for p in job.schedule] + ([str(job.cheapest)] if job.cheapest else []),
-                        "next_run": nxt, "cheapest": cheap,
+                        "next_run": nxt, "cheapest": cheap, "then": list(job.then),
                         "running": self.running(key), "last": self.last(key)}
         return out
 
@@ -411,6 +495,11 @@ class JobRunner:
             state.notifier.notify("job_done", job=job.name, server=name, seconds=took, job_key=job.key,
                                   server_key=job.server)
         state._emit("job", job.server, job=job.key, status=run.status, message=run.message)
+        if run.status == "ok":
+            for nxt in job.then:
+                ok, why = self.start(nxt, f"after {job.name}")
+                if not ok:
+                    LOG.info("Job %s: next job %s not started (%s)", job.name, nxt, why)
 
     def _step(self, job: Job, server: Any, step: Step, run: Run) -> str:
         state, a = self.state, step.args

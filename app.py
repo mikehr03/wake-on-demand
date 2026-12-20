@@ -31,12 +31,14 @@ from typing import Any, Callable
 import yaml
 from flask import Flask, Response, jsonify, request
 
+import dnswake
 import family as family_mod
 import gitbackup
 import jobs as jobs_mod
 import ledger as ledger_mod
 import peer
 import power
+import predict as predict_mod
 import smart as smart_mod
 import timeplan
 import tokens
@@ -221,6 +223,7 @@ class Server:
     power_cycle: PowerCycleConfig | None = None      # PR5
     quiet_hours_except: QuietExcept | None = None    # requests that still wake during quiet hours
     smart: Any = None                                # smart.SmartConfig: disk health after a wake
+    predict: Any = None                              # predict.PredictConfig: learn when it is needed
 
     def in_quiet_hours(self, now: time.struct_time | None = None) -> bool:
         return timeplan.in_any(self.quiet_hours, now)
@@ -283,6 +286,7 @@ class Config:
     client_names: dict[str, str] = field(default_factory=dict)   # IP -> name, for the dashboard
     family_page: Any = None               # family.FamilyConfig
     config_backup: Any = None             # gitbackup.BackupConfig
+    dns_prewake: Any = None               # dnswake.DnsConfig: wake on a DNS lookup (AdGuard query log)
 
     def proxy_name(self, ip: str) -> str:
         return self.proxies.get(ip or "", "")
@@ -481,7 +485,8 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
     try:
         family = family_mod.parse_family(raw.get("family_page"), servers)
         backup = gitbackup.parse_backup(raw.get("config_backup"))
-    except (family_mod.FamilyError, gitbackup.BackupError) as err:
+        dns = dnswake.parse_dns(raw.get("dns_prewake"))
+    except (family_mod.FamilyError, gitbackup.BackupError, dnswake.DnsError) as err:
         raise ConfigError(str(err)) from None
     group_servers = _parse_group_servers((raw.get("dashboard") or {}).get("group_servers"), servers)
     logo = str(fwd.get("waiting_page_logo") or "").strip()
@@ -548,6 +553,7 @@ def parse_config(raw: Any, *, env_token: str | None = None) -> Config:
         client_names={str(k).strip(): str(v).strip()[:60] for k, v in names.items() if str(k).strip()},
         family_page=family,
         config_backup=backup,
+        dns_prewake=dns,
     )
 
 
@@ -706,8 +712,14 @@ def _parse_server_options(s: dict, where: str) -> dict:
         smart = smart_mod.parse_smart(s.get("smart"), f"{where}.smart", sleep)
     except smart_mod.SmartError as err:
         raise ConfigError(str(err)) from None
+    try:
+        pred = predict_mod.parse_predict(s.get("predict"), f"{where}.predict")
+    except predict_mod.PredictError as err:
+        raise ConfigError(str(err)) from None
+    if pred and pred.early_sleep_minutes and not sleep:
+        raise ConfigError(f"{where}.predict.early_sleep_minutes needs a sleep method ({where}.sleep)")
     return dict(
-        smart=smart,
+        smart=smart, predict=pred,
         busy_checks=checks, power_sensor=str(s.get("power_sensor") or "").strip(),
         awake_above_watts=_float_opt(s, "awake_above_watts", where), calendar=calendar,
         backup_windows=backups, wake_relay=relay, power_cycle=power_cycle,
@@ -979,6 +991,8 @@ class State:
         self.ledger.on_close = self._ledger_closed
         self.jobs = jobs_mod.JobRunner(self)
         self._smart_running: set[str] = set()
+        self._models: dict[str, tuple[float, Any]] = {}   # server -> (built at, predict.Model)
+        self._dns_woken: dict[str, float] = {}            # server -> last wake from a DNS lookup
         self.apply(cfg)
 
     def apply(self, cfg: Config) -> None:
@@ -1118,6 +1132,72 @@ class State:
             self.notifier.notify("quarantine", client=who, server=server.name if server else session.server,
                                  count=n, hours=f"{q.hours:g}")
             self._emit("quarantine", session.server, client=ev["client"], count=n, until=until)
+
+    # -- wake on a DNS lookup ------------------------------------------------- #
+    def dns_wake(self, host: str, client: str, now: float | None = None) -> str | None:
+        """A client resolved host: wake its server like a request would. Returns the service key."""
+        cfg = self.cfg
+        now = now or time.time()
+        svc_key = cfg.host_service_map.get(host)
+        if not svc_key:
+            return None
+        svc = cfg.services[svc_key]
+        server = cfg.servers[svc.server]
+        if now - self._dns_woken.get(svc.server, 0) < dnswake.REPEAT:
+            return None
+        waker = self.waker_for(svc)
+        if waker.waiting or waker._background or waker.is_reachable(svc):
+            self._dns_woken[svc.server] = now
+            return None
+        reason = None
+        if self.quiet_now(server):
+            exc = server.quiet_hours_except or cfg.quiet_hours_except
+            if not (exc and exc.match("", "", client)):
+                reason = "quiet hours"
+        if not reason and self.on_battery:
+            reason = "on battery (UPS)"
+        if not reason and cfg.wake_limit_per_day and \
+                self.events.client_wakes(client, "", now - 86400) >= cfg.wake_limit_per_day:
+            reason = f"wake limit {cfg.wake_limit_per_day}/day"
+        if not reason and cfg.quarantine and self.quarantine_status(client, "", now)[1]:
+            reason = "quarantine"
+        self._dns_woken[svc.server] = now
+        if reason:
+            LOG.info("DNS lookup of %s by %s – not waking %s (%s)", host, client, server.name, reason)
+            return None
+        LOG.info("DNS lookup of %s by %s – waking %s", host, client, server.name)
+        self.note_activity(svc.server)
+        self.wake_service(svc, source="dns", client=client, host=host, wait=False)
+        return svc.key
+
+    # -- sleep prediction ----------------------------------------------------- #
+    def prediction_model(self, key: str, now: float | None = None) -> Any:
+        """The usage model of a server (rebuilt every 15 minutes), None without predict."""
+        server = self.cfg.servers.get(key)
+        if not server or not server.predict:
+            return None
+        now = now or time.time()
+        built, model = self._models.get(key, (0.0, None))
+        if model is None or now - built > 900 or model.weeks > server.predict.weeks:
+            wakes = self.events.used_wakes(server.predict.weeks, now).get(key, [])
+            model = predict_mod.build(wakes, server.predict.weeks, now, self.events.first_event_ts())
+            self._models[key] = (now, model)
+        return model
+
+    def prediction(self, key: str, now: float | None = None) -> dict | None:
+        server = self.cfg.servers.get(key)
+        model = self.prediction_model(key, now)
+        if model is None:
+            return None
+        now = now or time.time()
+        p = server.predict
+        nxt = predict_mod.next_use(model, now, p.min_share)
+        return {"weeks": model.weeks, "next_use": nxt["at"] if nxt else None,
+                "next_share": nxt["share"] if nxt else None,
+                "usual": predict_mod.usual_times(model, p.min_share), "min_share": p.min_share,
+                "grid": model.grid(),
+                "quiet_ahead": predict_mod.quiet_ahead(model, now, low_share=p.low_share),
+                "prewake": p.prewake, "early_sleep_minutes": p.early_sleep_minutes}
 
     # -- disk health after a wake --------------------------------------------- #
     def smart_result(self, key: str) -> dict | None:
@@ -1269,11 +1349,11 @@ class State:
             self.peer_typical[svc.server] = float(res["typical"])
         return res
 
-    def wake_service(self, svc: Service, *, source: str, client: str = "", wait: bool = True
-                     ) -> tuple[bool, float, bool] | None:
-        """Wake for dashboard, schedule, Home Assistant or a dependency."""
+    def wake_service(self, svc: Service, *, source: str, client: str = "", wait: bool = True,
+                     host: str = "") -> tuple[bool, float, bool] | None:
+        """Wake for dashboard, schedule, Home Assistant, a DNS lookup or a dependency."""
         waker = self.waker_for(svc)
-        res = self.ask_primary(svc, source=source, client=client)
+        res = self.ask_primary(svc, source=source, client=client, host=host)
         if res is not None and res.get("status") != "blocked":
             if not wait:
                 return None
@@ -1281,7 +1361,7 @@ class State:
             return ok, elapsed, False
         if not wait:
             waker.start_background_wake(
-                svc, on_wake=lambda: self.begin_wake(svc, source=source, client=client),
+                svc, on_wake=lambda: self.begin_wake(svc, source=source, client=client, host=host),
                 on_done=lambda ok, elapsed, event_id: self.finish_wake(svc, event_id, ok, elapsed))
             return None
         ok, elapsed, sent, event_id = waker.wake_and_wait(
@@ -1605,8 +1685,11 @@ def create_app(
     app.config["AUTOMATION"] = automation
     if background is None:
         background = env.get("WAKE_BACKGROUND", "1").lower() not in ("0", "false", "no")
+    dns_watcher = dnswake.DnsWatcher(state)
+    app.config["DNS"] = dns_watcher
     if background:
         automation.start()
+        dns_watcher.start()
 
     used_at: dict[str, float] = {}
 
@@ -1841,7 +1924,7 @@ def create_app(
                 return _reply(200, status="blocked", reason=f"quarantine ({n} false wakes)")
         state.note_activity(svc.server)
         trigger = {k: str(body.get(k) or "")[:500] for k in ("host", "path", "user_agent", "client")}
-        source = source if source in ("request", "dashboard", "check") else "peer"
+        source = source if source in ("request", "dashboard", "check", "dns", "prediction") else "peer"
         trigger["proxy"] = request.remote_addr or ""
         LOG.info("%s asks to wake %s (%s)", name, svc.name, trigger.get("host") or source)
         waker.start_background_wake(
@@ -1898,6 +1981,9 @@ def create_app(
             "last_wake_verdict": (last or {}).get("verdict") or None,
             "jobs_running": state.jobs.running_on(key),
             "disks": smart_mod.summary(state.smart_result(key)) if server.smart else None,
+            "prediction": {k: v for k, v in (state.prediction(key) or {}).items()
+                           if k in ("next_use", "next_share", "usual", "weeks", "quiet_ahead")}
+            if server.predict else None,
         }
 
     @app.get("/v1/state")
