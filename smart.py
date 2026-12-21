@@ -193,3 +193,35 @@ def summary(result: dict | None) -> dict | None:
             "warnings": result.get("warnings") or [], "error": result.get("error") or "",
             "max_temperature": max((d["temperature"] for d in result.get("disks") or []
                                     if isinstance(d.get("temperature"), (int, float))), default=None)}
+
+
+def probe(server: Any, timeout: float = 20) -> tuple[str, str]:
+    """For the self-check: is smartctl there and allowed? Returns (ok | warn | error, detail)."""
+    cfg: SmartConfig = server.smart
+    tool = "sudo -n smartctl" if cfg.sudo else "smartctl"
+    ssh = replace(server.sleep, command=f"{tool} --version | head -n 1")
+    try:
+        res = subprocess.run(power.ssh_command(ssh, server.ip), capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return "error", "ssh is not installed in this container"
+    except subprocess.TimeoutExpired:
+        return "warn", f"no answer within {timeout:.0f} s"
+    except power.PowerError as err:
+        return "error", str(err)
+    out = (res.stdout or "").strip()
+    if res.returncode == 0 and out.startswith("smartctl"):
+        version = out.split()[1] if len(out.split()) > 1 else ""
+        try:
+            major = int(version.split(".")[0])
+        except ValueError:
+            major = 0
+        if major and major < 7:
+            return "warn", f"{out[:80]} – version 7 or newer is needed for JSON output"
+        return "ok", out[:80]
+    err = (res.stderr or out or "").strip().splitlines()
+    hint = err[-1][:200] if err else f"exit code {res.returncode}"
+    if "not found" in hint:
+        hint = "smartctl not found – install smartmontools on the server"
+    elif "password" in hint or "sudo" in hint:
+        hint = "sudo asks for a password – allow smartctl without one (NOPASSWD)"
+    return "error", hint

@@ -671,13 +671,28 @@ const DE = {
   "Offsite backup": "Offsite-Backup",
   "Update window": "Update-Fenster",
   "ZFS scrub in the cheapest hours": "ZFS-Scrub in den günstigsten Stunden",
+  "Scan the Jellyfin library": "Jellyfin-Bibliothek scannen",
+  "Let Jellyfin scan its library, give it time, then sleep. Chain it after the night import: remove sleep there and add then: [jellyfin_scan].":
+    "Jellyfin die Bibliothek scannen lassen, Zeit geben, dann schlafen legen. Als Kette nach dem Nacht-Import: dort sleep entfernen und then: [jellyfin_scan] ergänzen.",
   "Wake at night, let SABnzbd post-process, wait until SABnzbd, Sonarr and Radarr are idle, sleep.": "Nachts wecken, SABnzbd nachbearbeiten lassen, warten bis SABnzbd, Sonarr und Radarr fertig sind, schlafen legen.",
   "Wake once a week, run restic (or rsync) to the offsite target, check it, sleep.": "Einmal pro Woche wecken, restic (oder rsync) zum Offsite-Ziel laufen lassen, prüfen, schlafen legen.",
   "Wake on Saturday morning, install updates, pull new containers, check the service, sleep.": "Samstagmorgen wecken, Updates installieren, neue Container ziehen, Dienst prüfen, schlafen legen.",
   "Scrub the pool once a night in the cheapest 3 hours between midnight and 7, then sleep.": "Den Pool nachts in den günstigsten 3 Stunden zwischen 0 und 7 Uhr scrubben, dann schlafen legen.",
   "Wake on DNS lookup": "Wecken per DNS-Abfrage",
-  "Reads the query log of AdGuard Home. When a device resolves the hostname of a service, the server starts waking a few seconds before the first request arrives. Quiet hours, UPS, wake limit and quarantine apply as for requests.": "Liest das Abfrageprotokoll von AdGuard Home. Sobald ein Gerät den Hostnamen eines Dienstes auflöst, startet der Server ein paar Sekunden bevor die erste Anfrage kommt. Ruhezeiten, USV, Weck-Limit und Quarantäne gelten wie bei Anfragen.",
+  "Reads the query log of AdGuard Home or Pi-hole 6. When a device resolves the hostname of a service, the server starts waking a few seconds before the first request arrives. Quiet hours, UPS, wake limit and quarantine apply as for requests.": "Liest das Abfrageprotokoll von AdGuard Home oder Pi-hole 6. Sobald ein Gerät den Hostnamen eines Dienstes auflöst, startet der Server ein paar Sekunden bevor die erste Anfrage kommt. Ruhezeiten, USV, Weck-Limit und Quarantäne gelten wie bei Anfragen.",
   "AdGuard Home": "AdGuard Home",
+  "DNS server": "DNS-Server",
+  "Connected instances and plugins": "Verbundene Instanzen und Plugins",
+  "Type": "Typ",
+  "Last contact": "Letzter Kontakt",
+  "Last wake request": "Letzte Weck-Anfrage",
+  "Zoraxy plugin": "Zoraxy-Plugin",
+  "second instance": "zweite Instanz",
+  "{n} in total": "{n} insgesamt",
+  "They ask this instance before waking, so quiet hours, quarantine and the history apply to them too.": "Sie fragen diese Instanz vor dem Wecken, deshalb gelten Ruhezeiten, Quarantäne und Verlauf auch für sie.",
+  "Address": "Adresse",
+  "User (AdGuard only)": "Benutzer (nur AdGuard)",
+  "Pi-hole 6": "Pi-hole 6",
   "Only these devices (empty = all)": "Nur diese Geräte (leer = alle)",
   "Ignore": "Ignorieren",
   "Check every (s)": "Prüfen alle (s)",
@@ -1022,6 +1037,7 @@ async function loadOverview() {
   }));
   (d.servers || []).forEach((s) => { serverNames[s.key] = s.name; });
   renderJobs(d.jobs || []);
+  renderPeers(d.peers || []);
   overviewMeta = d;
 
   const st = d.stats;
@@ -1129,18 +1145,22 @@ function serverCard(s) {
 const DAY_SHORT = { en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], de: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] };
 function dayShort(i) { return (DAY_SHORT[lang] || DAY_SHORT.en)[i]; }
 
-// "Fri 19–23, Sat 18–24" from the 7×24 grid of shares.
+// "Mon–Fri 20–21, Sat 11–12" from the 7×24 grid of shares (same hours on neighbouring days merged).
 function usualFromGrid(grid, min) {
-  const out = [];
+  const spans = {};
   (grid || []).forEach((hours, d) => {
     let start = null;
     for (let h = 0; h <= 24; h++) {
       const on = h < 24 && hours[h] >= min;
       if (on && start === null) start = h;
-      if (!on && start !== null) { out.push(`${dayShort(d)} ${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}`); start = null; }
+      if (!on && start !== null) { const k = `${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}`; (spans[k] = spans[k] || []).push(d); start = null; }
     }
   });
-  return out;
+  return Object.entries(spans).map(([span, days]) => {
+    const groups = [];
+    days.forEach((d) => { const g = groups[groups.length - 1]; if (g && d === g[g.length - 1] + 1) g.push(d); else groups.push([d]); });
+    return [days[0], `${groups.map((g) => g.length === 1 ? dayShort(g[0]) : `${dayShort(g[0])}–${dayShort(g[g.length - 1])}`).join(", ")} ${span}`];
+  }).sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])).map((x) => x[1]);
 }
 
 function predictionText(p) {
@@ -1244,6 +1264,21 @@ async function addIgnore(type, value) {
 const fmtNum = (v, digits) => Number(v).toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const JOB_BADGE = { running: "waking", ok: "up", error: "bad", cancelled: "down" };
 const JOB_STATUS = { running: "running", ok: "done", error: "failed", cancelled: "cancelled" };
+function renderPeers(peers) {
+  const el = $("#peers");
+  if (!peers.length) { el.innerHTML = ""; return; }
+  const now = Date.now() / 1000;
+  el.innerHTML = `<h2>${t("Connected instances and plugins")}</h2><table class="table small"><thead><tr><th>${t("Name")}</th><th>${t("Type")}</th>
+    <th>${t("Last contact")}</th><th>${t("Last wake request")}</th></tr></thead><tbody>${peers.map((p) => {
+      const stale = now - (p.last || 0) > 86400;
+      const kind = p.kind === "zoraxy" ? `${t("Zoraxy plugin")}${p.version ? ` ${p.version}` : ""}` : t("second instance");
+      return `<tr><td><b>${esc(p.name)}</b> <span class="muted mono">${esc(p.ip)}</span></td><td>${esc(kind)}</td>
+        <td>${p.last ? `<span class="${stale ? "error" : ""}">${esc(ago(p.last))}</span>` : "–"}</td>
+        <td>${p.last_ask ? esc(ago(p.last_ask)) + ` <span class="muted">(${esc(t("{n} in total", { n: p.asks }))})</span>` : "–"}</td></tr>`;
+    }).join("")}</tbody></table>
+    <p class="muted small">${esc(t("They ask this instance before waking, so quiet hours, quarantine and the history apply to them too."))}</p>`;
+}
+
 function renderJobs(jobs) {
   const el = $("#jobs");
   if (!jobs.length) { el.innerHTML = ""; return; }
@@ -1702,7 +1737,7 @@ $("#dnsTest").addEventListener("click", async (e) => {
   e.target.disabled = true;
   $("#dnsStatus").textContent = t("Checking…");
   try {
-    const d = await api("dns/test", { method: "POST", body: JSON.stringify({ url: $("#dnsUrl").value.trim(), username: $("#dnsUser").value.trim(),
+    const d = await api("dns/test", { method: "POST", body: JSON.stringify({ type: $("#dnsType").value, url: $("#dnsUrl").value.trim(), username: $("#dnsUser").value.trim(),
       password: $("#dnsPass").value, interval_seconds: Number($("#dnsInterval").value) || 5 }) });
     $("#dnsStatus").innerHTML = `<span class="ok-text">${esc(t("Connected: {n} lookups in the log, {m} for your services", { n: d.entries, m: d.matching }))}</span>`
       + (d.hosts.length ? ` <span class="muted mono">${esc(d.hosts.join(", "))}</span>` : "");
@@ -1846,7 +1881,7 @@ function renderConfig(cfg) {
   const act = (cfg.notifications || {}).actions || {};
   $("#actUrl").value = act.url || ""; $("#actToken").value = act.token || "";
   const dn = cfg.dns_prewake || {};
-  $("#dnsUrl").value = dn.url || ""; $("#dnsUser").value = dn.username || ""; $("#dnsPass").value = dn.password || "";
+  $("#dnsType").value = dn.type || "adguard"; $("#dnsUrl").value = dn.url || ""; $("#dnsUser").value = dn.username || ""; $("#dnsPass").value = dn.password || "";
   $("#dnsClients").value = (dn.clients || []).join(", "); $("#dnsIgnore").value = (dn.ignore_clients || []).join(", ");
   $("#dnsInterval").value = dn.url && Number(dn.interval_seconds) !== 5 ? dn.interval_seconds : "";
   renderDnsStatus(overviewMeta.dns);
@@ -2183,7 +2218,7 @@ function collectExtras(cfg) {
   const words = (id) => $(id).value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
   cfg.family_page = { enabled: $("#famEnabled").checked, title: $("#famTitle").value.trim(), servers: words("#famServers").map((x) => x.toLowerCase()),
     networks: words("#famNetworks"), trusted_proxies: words("#famProxies"), allow_wake: $("#famAllowWake").checked };
-  cfg.dns_prewake = { url: $("#dnsUrl").value.trim(), username: $("#dnsUser").value.trim(), password: $("#dnsPass").value,
+  cfg.dns_prewake = { type: $("#dnsType").value, url: $("#dnsUrl").value.trim(), username: $("#dnsUser").value.trim(), password: $("#dnsPass").value,
     clients: words("#dnsClients"), ignore_clients: words("#dnsIgnore"), interval_seconds: Number($("#dnsInterval").value) || 5 };
   cfg.config_backup = { repo: $("#bkRepo").value.trim(), token: $("#bkToken").value.trim(), branch: $("#bkBranch").value.trim() || "main",
     path: $("#bkPath").value.trim() || "config.yaml", secrets: $("#bkSecrets").checked };

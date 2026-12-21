@@ -141,9 +141,10 @@ def quiet_ahead(model: Model, now: float, hours: int = 2, low_share: float = 0.1
 
 
 def usual_times(model: Model, min_share: float, lang: str = "en") -> list[str]:
-    """Readable usual times like "fri 19–23", merging neighbouring hours of a day."""
+    """Readable usual times like "mon–fri 20–21, sat 11–12": neighbouring hours of a day are
+    merged, and so are neighbouring days with the same hours."""
     names = DAY_NAMES if lang != "de" else ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
-    out = []
+    per_day = []
     for d in range(7):
         hours = [h for h in range(24) if model.share(d, h) >= min_share]
         runs: list[list[int]] = []
@@ -152,5 +153,16 @@ def usual_times(model: Model, min_share: float, lang: str = "en") -> list[str]:
                 runs[-1].append(h)
             else:
                 runs.append([h])
-        out += [f"{names[d]} {r[0]:02d}–{(r[-1] + 1) % 24:02d}" for r in runs]
-    return out
+        per_day.append([f"{r[0]:02d}–{(r[-1] + 1) % 24:02d}" for r in runs])
+    out = []
+    for span in sorted({s for spans in per_day for s in spans}):
+        days = [d for d in range(7) if span in per_day[d]]
+        groups: list[list[int]] = []
+        for d in days:
+            if groups and d == groups[-1][-1] + 1:
+                groups[-1].append(d)
+            else:
+                groups.append([d])
+        label = ", ".join(names[g[0]] if len(g) == 1 else f"{names[g[0]]}–{names[g[-1]]}" for g in groups)
+        out.append((days[0], f"{label} {span}"))
+    return [text for _, text in sorted(out)]

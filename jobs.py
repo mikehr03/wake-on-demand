@@ -127,6 +127,17 @@ TEMPLATES: dict[str, dict] = {
                            "name": "docker compose pull", "optional": True},
                           {"wait": 120}, {"http": {"url": "http://SERVER_IP:8096/health"}}, "sleep"]},
     },
+    "jellyfin_scan": {
+        "name": "Scan the Jellyfin library",
+        "description": "Let Jellyfin scan its library, give it time, then sleep. Chain it after the night import: "
+                       "remove sleep there and add then: [jellyfin_scan].",
+        "job": {"name": "Jellyfin library scan", "server": "SERVER", "on_error": "sleep",
+                "steps": ["wake",
+                          {"http": {"url": "http://JELLYFIN:8096/Library/Refresh", "method": "POST",
+                                    "headers": {"X-Emby-Token": "JELLYFIN_API_KEY"}, "expect": 204},
+                           "name": "Jellyfin: scan library"},
+                          {"wait": 900, "name": "give the scan 15 minutes"}, "sleep"]},
+    },
     "zfs_scrub": {
         "name": "ZFS scrub in the cheapest hours",
         "description": "Scrub the pool once a night in the cheapest 3 hours between midnight and 7, then sleep.",

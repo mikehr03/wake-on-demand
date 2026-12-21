@@ -729,6 +729,20 @@ def _parse_server_options(s: dict, where: str) -> dict:
     )
 
 
+def peer_list(events: Any) -> list[dict]:
+    """Instances and Zoraxy plugins that talked to this one (newest first)."""
+    out = []
+    for key in events.kv_keys("peer_seen:"):
+        try:
+            rec = json.loads(events.kv_get(key, "") or "{}")
+        except ValueError:
+            continue
+        out.append({"name": key.split(":", 1)[1], "ip": rec.get("ip", ""), "last": rec.get("ts"),
+                    "kind": rec.get("kind") or "instance", "version": rec.get("version") or "",
+                    "last_ask": rec.get("asked"), "asks": rec.get("asks") or 0})
+    return sorted(out, key=lambda p: -(p["last"] or 0))
+
+
 def _check_dependencies(servers: dict[str, Server]) -> None:
     for key, server in servers.items():
         for dep in server.depends_on:
@@ -1897,9 +1911,20 @@ def create_app(
         services = cfg.services_of(server_key)
         return services[0] if services else None
 
-    def _seen_peer() -> str:
+    def _seen_peer(asked: bool = False) -> str:
         name = (request.headers.get("X-Wake-Instance") or request.remote_addr or "?")[:60]
-        events.kv_set(f"peer_seen:{name}", json.dumps({"ts": round(time.time()), "ip": request.remote_addr or ""}))
+        ua = request.headers.get("User-Agent", "")
+        try:
+            old = json.loads(events.kv_get(f"peer_seen:{name}", "") or "{}")
+        except ValueError:
+            old = {}
+        rec = {"ts": round(time.time()), "ip": request.remote_addr or "",
+               "kind": "zoraxy" if ua.lower().startswith("zoraxy-wake-on-demand") else "instance",
+               "version": ua.split("/", 1)[1][:20] if ua.lower().startswith("zoraxy-wake-on-demand/") else "",
+               "asked": old.get("asked"), "asks": int(old.get("asks") or 0)}
+        if asked:
+            rec["asked"], rec["asks"] = rec["ts"], rec["asks"] + 1
+        events.kv_set(f"peer_seen:{name}", json.dumps(rec))
         return name
 
     @app.post("/peer/wake")
@@ -1910,7 +1935,7 @@ def create_app(
         svc = _service_for(str(body.get("server", "")).lower(), str(body.get("service", "")).lower())
         if not svc:
             return _reply(404, status="unknown", error="No such server or service here")
-        name = _seen_peer()
+        name = _seen_peer(asked=True)
         waker = state.waker_for(svc)
         typical = state.typical_boot(svc.server)
         if waker.is_reachable(svc):

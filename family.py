@@ -30,10 +30,12 @@ CSRF_HEADER = "X-Requested-With"
 
 TEXTS = {
     "en": {"title": "Servers at home", "up": "Awake", "waking": "Starting…", "down": "Asleep", "wake": "Wake",
-           "woken": "Starting – this takes about {s} s.", "left": "about {s} s left", "battery": "Power failure – no wakes",
+           "woken": "Starting – this takes about {s} s.", "left": "about {s} s left",
+           "since": "starting for {s} s", "longer": "takes longer than usual ({s} s) – almost there", "ready": "Ready!", "battery": "Power failure – no wakes",
            "forbidden": "This page is only available at home.", "error": "That did not work."},
     "de": {"title": "Server zu Hause", "up": "Wach", "waking": "Startet…", "down": "Schläft", "wake": "Wecken",
-           "woken": "Startet – das dauert etwa {s} s.", "left": "noch etwa {s} s", "battery": "Stromausfall – kein Wecken",
+           "woken": "Startet – das dauert etwa {s} s.", "left": "noch etwa {s} s",
+           "since": "startet seit {s} s", "longer": "dauert länger als sonst ({s} s) – gleich geschafft", "ready": "Bereit!", "battery": "Stromausfall – kein Wecken",
            "forbidden": "Diese Seite gibt es nur zu Hause.", "error": "Das hat nicht geklappt."},
 }
 
@@ -220,21 +222,32 @@ button[disabled] {{ opacity:.5; cursor:default; }}
 .bar {{ height:6px; border-radius:3px; background:rgba(127,127,127,.2); margin-top:12px; overflow:hidden; }}
 .bar i {{ display:block; height:100%; background:var(--wake); width:0; transition:width .8s linear; }}
 .note {{ color:var(--muted); font-size:.95rem; margin-top:8px; }}
+.note.ready {{ color:var(--up); font-weight:600; }}
+.bar i.indef {{ width:35%; animation:slide 1.4s ease-in-out infinite; }}
+@keyframes slide {{ 0% {{ margin-left:-35%; }} 100% {{ margin-left:100%; }} }}
 .battery {{ background:#fee2e2; color:#7f1d1d; border-radius:12px; padding:10px 14px; margin-bottom:14px; }}
 </style></head>
 <body><main><h1>{title}</h1><div id="battery"></div><div id="list"></div></main>
 <script>
 const D = {data};
 const tx = D.texts;
+const justUp = {{}};
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}})[c]);
 function render() {{
   document.getElementById("battery").innerHTML = D.battery ? `<div class="battery">${{esc(tx.battery)}}</div>` : "";
   document.getElementById("list").innerHTML = D.servers.map((s) => {{
     let extra = "";
-    if (s.state === "waking" && s.started_at && s.typical) {{
-      const el = Date.now() / 1000 - s.started_at, pct = Math.min(97, el / s.typical * 100);
-      const left = Math.max(0, Math.round(s.typical - el));
-      extra = `<div class="bar"><i style="width:${{pct}}%"></i></div><div class="note">${{esc(tx.left.replace("{{s}}", left))}}</div>`;
+    if (s.state === "waking" && s.started_at) {{
+      const el = Math.max(0, Date.now() / 1000 - s.started_at);
+      if (s.typical) {{
+        const pct = Math.min(97, el / s.typical * 100), left = Math.round(s.typical - el);
+        const note = left > 0 ? tx.left.replace("{{s}}", left) : tx.longer.replace("{{s}}", Math.round(el));
+        extra = `<div class="bar"><i style="width:${{pct}}%"></i></div><div class="note">${{esc(note)}}</div>`;
+      }} else {{
+        extra = `<div class="bar"><i class="indef"></i></div><div class="note">${{esc(tx.since.replace("{{s}}", Math.round(el)))}}</div>`;
+      }}
+    }} else if (s.state === "up" && justUp[s.key] && Date.now() - justUp[s.key] < 15000) {{
+      extra = `<div class="note ready">${{esc(tx.ready)}}</div>`;
     }}
     const btn = D.allowWake && s.state === "down" && !D.battery ? `<button data-k="${{esc(s.key)}}">${{esc(tx.wake)}}</button>` : "";
     return `<div class="card ${{s.state}}"><div class="row"><div><div class="name">${{esc(s.name)}}</div>
@@ -255,9 +268,18 @@ async function wake(b) {{
 async function refresh() {{
   try {{
     const r = await fetch("family/state", {{ cache: "no-store" }});
-    if (r.ok) {{ const d = await r.json(); D.servers = d.servers; D.battery = d.on_battery; render(); }}
+    if (r.ok) {{
+      const d = await r.json();
+      d.servers.forEach((s) => {{
+        const old = D.servers.find((x) => x.key === s.key);
+        if (old && old.state === "waking" && s.state === "up") justUp[s.key] = Date.now();
+      }});
+      D.servers = d.servers; D.battery = d.on_battery; render();
+    }}
   }} catch (e) {{ /* offline for a moment */ }}
 }}
 render();
 setInterval(refresh, 4000);
+// smooth countdown between two refreshes
+setInterval(() => {{ if (D.servers.some((s) => s.state === "waking")) render(); }}, 1000);
 </script></body></html>"""

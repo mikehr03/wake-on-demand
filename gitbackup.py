@@ -140,3 +140,28 @@ def _message(res: Any) -> str:
     if isinstance(res, dict):
         return str(res.get("message") or "")[:200]
     return ""
+
+
+def check(cfg: BackupConfig) -> tuple[str, str]:
+    """For the self-check: can the token write to the repository? Returns (ok | warn | error, detail)."""
+    host, owner, name = cfg.owner_repo
+    scheme = urllib.parse.urlsplit(cfg.repo).scheme
+    url = (f"https://api.github.com/repos/{owner}/{name}" if cfg.is_github
+           else f"{scheme}://{host}/api/v1/repos/{owner}/{name}")
+    try:
+        code, res = _call(cfg, "GET", url)
+    except (urllib.error.URLError, OSError) as err:
+        return "error", f"{host} not reachable: {getattr(err, 'reason', err)}"
+    if code in (401, 403):
+        return "error", f"token rejected (HTTP {code})"
+    if code == 404:
+        return "error", f"{owner}/{name} not found (or the token may not see it)"
+    if code != 200 or not isinstance(res, dict):
+        return "error", f"HTTP {code}: {_message(res)}"
+    perms = res.get("permissions") or {}
+    where = f"{owner}/{name}, branch {cfg.branch}, {cfg.path}"
+    if perms and not perms.get("push"):
+        return "error", f"{where} – the token may read but not write"
+    if not res.get("private") and cfg.secrets:
+        return "warn", f"{where} – the repository is public but secrets: true commits tokens and passwords"
+    return "ok", where + ("" if res.get("private") else " (public repository, secrets are masked)")

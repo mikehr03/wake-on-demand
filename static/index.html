@@ -58,6 +58,7 @@
         <div id="stats" data-dyn class="stats"></div>
         <div id="servers" data-dyn class="servers"></div>
         <div id="jobs" data-dyn></div>
+        <div id="peers" data-dyn class="admin-only"></div>
         <div class="admin-only">
           <h2>Top wake triggers <span class="muted">(last 7 days)</span></h2>
           <p class="muted small">Requests that woke a server. Background polling from apps shows up here – ignore it with one click.</p>
@@ -400,10 +401,11 @@
 
           <div class="card">
             <h3>Wake on DNS lookup</h3>
-            <p class="muted small">Reads the query log of AdGuard Home. When a device resolves the hostname of a service, the server starts waking a few seconds before the first request arrives. Quiet hours, UPS, wake limit and quarantine apply as for requests.</p>
+            <p class="muted small">Reads the query log of AdGuard Home or Pi-hole 6. When a device resolves the hostname of a service, the server starts waking a few seconds before the first request arrives. Quiet hours, UPS, wake limit and quarantine apply as for requests.</p>
             <div class="grid4">
-              <label class="span2">AdGuard Home<input id="dnsUrl" placeholder="http://192.168.7.4:3000"></label>
-              <label>User<input id="dnsUser" autocomplete="off"></label>
+              <label>DNS server<select id="dnsType"><option value="adguard">AdGuard Home</option><option value="pihole">Pi-hole 6</option></select></label>
+              <label>Address<input id="dnsUrl" placeholder="http://192.168.7.4:3000"></label>
+              <label>User (AdGuard only)<input id="dnsUser" autocomplete="off"></label>
               <label>Password<input id="dnsPass" type="password" autocomplete="new-password"></label>
               <label class="span2">Only these devices (empty = all)<input id="dnsClients" placeholder="192.168.7.40, 192.168.10.0/24"></label>
               <label>Ignore<input id="dnsIgnore" placeholder="192.168.7.67"></label>

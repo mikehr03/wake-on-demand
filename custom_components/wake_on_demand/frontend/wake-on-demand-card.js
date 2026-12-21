@@ -40,6 +40,10 @@ class WakeOnDemandCard extends HTMLElement {
     }
   }
 
+  static getConfigElement() {
+    return document.createElement('wake-on-demand-card-editor');
+  }
+
   static getStubConfig(hass) {
     const e = Object.values(hass.entities || {}).find((x) => x.platform === DOMAIN && x.translation_key === 'status');
     return { entity: e ? e.entity_id : '' };
@@ -217,6 +221,52 @@ class WakeOnDemandCard extends HTMLElement {
     if (b.dataset.keep) this._hass.callService('number', 'set_value', { entity_id: b.dataset.keep, value: 2 });
   }
 }
+
+// Visual editor: pick the server (any entity of its device), an optional name and whether jobs are shown.
+const EDITOR_LABELS = {
+  en: { entity: 'Server (any of its entities)', name: 'Name (optional)', show_jobs: 'Show jobs' },
+  de: { entity: 'Server (eine seiner Entitäten)', name: 'Name (optional)', show_jobs: 'Jobs anzeigen' },
+};
+
+class WakeOnDemandCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { show_jobs: true, ...config };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._form) this._form.hass = hass;
+    else this._render();
+  }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      this._form = document.createElement('ha-form');
+      this._form.computeLabel = (s) => {
+        const lang = (this._hass?.locale?.language || 'en').slice(0, 2);
+        return (EDITOR_LABELS[lang] || EDITOR_LABELS.en)[s.name] || s.name;
+      };
+      this._form.addEventListener('value-changed', (e) => {
+        const config = { ...this._config, ...e.detail.value };
+        if (!config.name) delete config.name;
+        this._config = config;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.schema = [
+      { name: 'entity', required: true, selector: { entity: { integration: DOMAIN } } },
+      { name: 'name', selector: { text: {} } },
+      { name: 'show_jobs', selector: { boolean: {} } },
+    ];
+    this._form.data = this._config;
+  }
+}
+
+if (!customElements.get('wake-on-demand-card-editor')) customElements.define('wake-on-demand-card-editor', WakeOnDemandCardEditor);
 
 if (!customElements.get('wake-on-demand-card')) {
   customElements.define('wake-on-demand-card', WakeOnDemandCard);

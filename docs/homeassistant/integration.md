@@ -47,7 +47,8 @@ Diagnostic sensors: last and typical boot time, idle time, quiet hours.
 ## Lovelace card
 
 The integration ships a card and loads it in every dashboard, so no resource needs to be added.
-Edit a dashboard → Add card → "Wake on Demand", or in YAML:
+Edit a dashboard → Add card → "Wake on Demand". The card has a visual editor (server, name,
+show jobs). In YAML:
 
 ```yaml
 type: custom:wake-on-demand-card
@@ -59,6 +60,9 @@ show_jobs: true             # optional
 It shows the status, a boot progress bar while it wakes (from the typical boot time), power,
 energy and cost today, a disk warning, the prediction, each job with its state and a run or
 cancel button, and the buttons wake, sleep and keep awake for 2 hours.
+
+With the MQTT bridge instead of the integration the prediction is the sensor "Predicted use"
+(timestamp, attributes `share` and `usual`).
 
 ## Actions
 
