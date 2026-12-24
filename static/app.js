@@ -295,6 +295,8 @@ const DE = {
   "warning": "Warnung",
   "auto": "automatisch",
   "schedule": "Zeitplan",
+  "dns": "DNS-Abfrage",
+  "prediction": "Vorhersage",
   "homeassistant": "Home Assistant",
   "dependency": "Abhängigkeit",
   "Connected": "Verbunden",
@@ -660,6 +662,45 @@ const DE = {
   "family": "Familienseite",
   "Set up the config backup first (repository and token)": "Richte zuerst das Config-Backup ein (Repository und Token)",
   "No disk check configured for this server (smart)": "Für diesen Server ist kein Plattencheck eingerichtet (smart)",
+  "Add from template": "Aus Vorlage hinzufügen",
+  "for server": "für Server",
+  "Add": "Hinzufügen",
+  "Chains: with then, a job starts other jobs after a run without errors, e.g. then: [offsite_backup] after the night import.": "Ketten: Mit then startet ein Job nach einem fehlerfreien Lauf weitere Jobs, z. B. then: [offsite_backup] nach dem Nacht-Import.",
+  "Template added – fill in the placeholders (KEY, URLs) and save": "Vorlage eingefügt – Platzhalter (KEY, URLs) ausfüllen und speichern",
+  "Night import": "Nacht-Import",
+  "Offsite backup": "Offsite-Backup",
+  "Update window": "Update-Fenster",
+  "ZFS scrub in the cheapest hours": "ZFS-Scrub in den günstigsten Stunden",
+  "Wake at night, let SABnzbd post-process, wait until SABnzbd, Sonarr and Radarr are idle, sleep.": "Nachts wecken, SABnzbd nachbearbeiten lassen, warten bis SABnzbd, Sonarr und Radarr fertig sind, schlafen legen.",
+  "Wake once a week, run restic (or rsync) to the offsite target, check it, sleep.": "Einmal pro Woche wecken, restic (oder rsync) zum Offsite-Ziel laufen lassen, prüfen, schlafen legen.",
+  "Wake on Saturday morning, install updates, pull new containers, check the service, sleep.": "Samstagmorgen wecken, Updates installieren, neue Container ziehen, Dienst prüfen, schlafen legen.",
+  "Scrub the pool once a night in the cheapest 3 hours between midnight and 7, then sleep.": "Den Pool nachts in den günstigsten 3 Stunden zwischen 0 und 7 Uhr scrubben, dann schlafen legen.",
+  "Wake on DNS lookup": "Wecken per DNS-Abfrage",
+  "Reads the query log of AdGuard Home. When a device resolves the hostname of a service, the server starts waking a few seconds before the first request arrives. Quiet hours, UPS, wake limit and quarantine apply as for requests.": "Liest das Abfrageprotokoll von AdGuard Home. Sobald ein Gerät den Hostnamen eines Dienstes auflöst, startet der Server ein paar Sekunden bevor die erste Anfrage kommt. Ruhezeiten, USV, Weck-Limit und Quarantäne gelten wie bei Anfragen.",
+  "AdGuard Home": "AdGuard Home",
+  "Only these devices (empty = all)": "Nur diese Geräte (leer = alle)",
+  "Ignore": "Ignorieren",
+  "Check every (s)": "Prüfen alle (s)",
+  "Connected: {n} lookups in the log, {m} for your services": "Verbunden: {n} Abfragen im Protokoll, {m} für deine Dienste",
+  "last wake from {host} ({client}) {ago}": "zuletzt geweckt durch {host} ({client}) {ago}",
+  "no wake from a lookup yet": "noch kein Wecken durch eine Abfrage",
+  "Prediction": "Vorhersage",
+  "Learn when the server is needed": "Lernen, wann der Server gebraucht wird",
+  "Wake shortly before": "Kurz vorher wecken",
+  "Minutes before": "Minuten vorher",
+  "Sleep sooner when not needed (min)": "Früher schlafen, wenn nicht gebraucht (Min.)",
+  "Counts as usual from (% of weeks)": "Gilt als üblich ab (% der Wochen)",
+  "Look back (weeks)": "Zurückschauen (Wochen)",
+  "Uses the wake history: per weekday and hour, in how many of the last weeks a request really used the server (false wakes don't count). It needs at least two weeks of history.": "Nutzt den Weck-Verlauf: pro Wochentag und Stunde, in wie vielen der letzten Wochen eine Anfrage den Server wirklich genutzt hat (Fehlwecker zählen nicht). Braucht mindestens zwei Wochen Verlauf.",
+  "Usually needed": "Meist gebraucht",
+  "still learning (needs 2 weeks of history)": "lernt noch (braucht 2 Wochen Verlauf)",
+  "no regular times yet": "noch keine festen Zeiten",
+  "next {t} ({p} % of the weeks)": "nächste {t} ({p} % der Wochen)",
+  "wakes beforehand": "weckt vorher",
+  "usually not needed now – sleeps after {n} min idle": "gerade meist nicht gebraucht – schläft nach {n} Min. Leerlauf",
+  "Usage pattern": "Nutzungsmuster",
+  "In how many of the last weeks a request really used the server, per weekday and hour. The prediction wakes the server shortly before the usual times and lets it sleep sooner outside them.": "In wie vielen der letzten Wochen eine Anfrage den Server wirklich genutzt hat, pro Wochentag und Stunde. Die Vorhersage weckt kurz vor den üblichen Zeiten und lässt ihn außerhalb früher schlafen.",
+  "{n} weeks": "{n} Wochen",
   "A disk check is already running": "Ein Plattencheck läuft schon",
 };
 
@@ -1061,6 +1102,7 @@ function serverCard(s) {
   if (s.depends_on.length) meta.push([t("Depends on"), esc(s.depends_on.join(", "))]);
   if (s.power_cycle) meta.push([t("Power cycle"), `<span class="mono">${esc(s.power_cycle)}</span>`]);
   if (s.disks) meta.push([t("Disks"), diskText(s.disks)]);
+  if (s.prediction) meta.push([t("Usually needed"), predictionText(s.prediction)]);
   if (s.needed_by.length) meta.push([t("Needed by"), esc(s.needed_by.join(", "))]);
   if (s.cooldown_left > 0) meta.push([t("Cooldown"), t("{n}s left (no new packets)", { n: s.cooldown_left })]);
   if (s.waiting > 0) meta.push([t("Waiting"), t("{n} request(s) held", { n: s.waiting })]);
@@ -1082,6 +1124,47 @@ function serverCard(s) {
     <dl class="meta">${meta.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
     ${actions}
     <table class="table"><tbody>${rows}</tbody></table></div>`;
+}
+
+const DAY_SHORT = { en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], de: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] };
+function dayShort(i) { return (DAY_SHORT[lang] || DAY_SHORT.en)[i]; }
+
+// "Fri 19–23, Sat 18–24" from the 7×24 grid of shares.
+function usualFromGrid(grid, min) {
+  const out = [];
+  (grid || []).forEach((hours, d) => {
+    let start = null;
+    for (let h = 0; h <= 24; h++) {
+      const on = h < 24 && hours[h] >= min;
+      if (on && start === null) start = h;
+      if (!on && start !== null) { out.push(`${dayShort(d)} ${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}`); start = null; }
+    }
+  });
+  return out;
+}
+
+function predictionText(p) {
+  if (!p.weeks || p.weeks < 2) return `<span class="muted">${esc(t("still learning (needs 2 weeks of history)"))}</span>`;
+  const usual = usualFromGrid(p.grid, p.min_share);
+  const parts = [usual.length ? esc(usual.slice(0, 5).join(", ")) : `<span class="muted">${esc(t("no regular times yet"))}</span>`];
+  if (p.next_use) parts.push(`<span class="muted">${esc(t("next {t} ({p} % of the weeks)", { t: fmtTime(p.next_use), p: Math.round(100 * (p.next_share || 0)) }))}${p.prewake ? ` · ${esc(t("wakes beforehand"))}` : ""}</span>`);
+  if (p.quiet_ahead && p.early_sleep_minutes) parts.push(`<span class="muted">${esc(t("usually not needed now – sleeps after {n} min idle", { n: p.early_sleep_minutes }))}</span>`);
+  return parts.join("<br>");
+}
+
+function renderUsage(servers) {
+  const card = $("#usageCard");
+  const list = (servers || []).filter((s) => s.prediction && s.prediction.grid);
+  card.hidden = !list.length;
+  if (!list.length) return;
+  $("#usageGrid").innerHTML = list.map((s) => {
+    const g = s.prediction.grid;
+    const head = `<tr><th></th>${Array.from({ length: 24 }, (_, h) => `<th>${h % 3 === 0 ? h : ""}</th>`).join("")}</tr>`;
+    const rows = g.map((hours, d) => `<tr><th>${esc(dayShort(d))}</th>${hours.map((v, h) =>
+      `<td title="${esc(`${dayShort(d)} ${h}:00 – ${Math.round(v * 100)} %`)}" style="--v:${v}"></td>`).join("")}</tr>`).join("");
+    return `<div class="usage"><b>${esc(s.name)}</b> <span class="muted small">${esc(t("{n} weeks", { n: s.prediction.weeks }))}</span>
+      <table class="heat">${head}${rows}</table></div>`;
+  }).join("");
 }
 
 function diskText(dk) {
@@ -1346,6 +1429,7 @@ async function loadStats() {
   let d, tr = null;
   loadTimeline();
   loadLedger();
+  renderUsage(overviewMeta.servers);
   const trendsReq = api("trends?months=12").catch(() => null);
   try { d = await api("charts?days=" + statsDays); } catch (err) { $("#charts").innerHTML = `<div class="notice warn">${esc(err.message)}</div>`; return; }
   tr = await trendsReq;
@@ -1607,6 +1691,54 @@ function renderBackupStatus(b) {
   el.innerHTML = b.ok ? `<span class="ok-text">${esc(t("Last backup {ago}: {r}", { ago: ago(b.ts), r: b.result === "unchanged" ? t("unchanged") : b.result }))}</span>`
     : `<span class="error">${esc(t("Last backup {ago} failed: {e}", { ago: ago(b.ts), e: b.error }))}</span>`;
 }
+function renderDnsStatus(st) {
+  const el = $("#dnsStatus");
+  if (!st) { el.textContent = ""; return; }
+  if (st.ok === false) { el.innerHTML = `<span class="error">${esc(st.error)}</span>`; return; }
+  const hit = st.last_hit ? t("last wake from {host} ({client}) {ago}", { host: st.last_hit.host, client: st.last_hit.client, ago: ago(st.last_hit.ts) }) : t("no wake from a lookup yet");
+  el.innerHTML = st.ok ? `<span class="ok-text">${esc(t("Connected"))}</span> <span class="muted">· ${esc(hit)}</span>` : "";
+}
+$("#dnsTest").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  $("#dnsStatus").textContent = t("Checking…");
+  try {
+    const d = await api("dns/test", { method: "POST", body: JSON.stringify({ url: $("#dnsUrl").value.trim(), username: $("#dnsUser").value.trim(),
+      password: $("#dnsPass").value, interval_seconds: Number($("#dnsInterval").value) || 5 }) });
+    $("#dnsStatus").innerHTML = `<span class="ok-text">${esc(t("Connected: {n} lookups in the log, {m} for your services", { n: d.entries, m: d.matching }))}</span>`
+      + (d.hosts.length ? ` <span class="muted mono">${esc(d.hosts.join(", "))}</span>` : "");
+  } catch (err) { $("#dnsStatus").innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+  e.target.disabled = false;
+});
+
+// Job templates: insert a ready-made job into the jobs YAML.
+let jobTemplates = [];
+async function fillTemplates(servers) {
+  $("#tplServer").innerHTML = servers.map((k) => `<option value="${esc(k)}">${esc(serverName(k))}</option>`).join("");
+  try { jobTemplates = (await api("job-templates")).templates; } catch (_) { jobTemplates = []; }
+  $("#tplPick").innerHTML = jobTemplates.map((x) => `<option value="${esc(x.key)}">${esc(t(x.name))}</option>`).join("");
+  showTemplate();
+}
+function showTemplate() {
+  const tp = jobTemplates.find((x) => x.key === $("#tplPick").value);
+  $("#tplDesc").textContent = tp ? t(tp.description) : "";
+}
+$("#tplPick").addEventListener("change", showTemplate);
+$("#tplAdd").addEventListener("click", async () => {
+  const server = $("#tplServer").value;
+  let list;
+  try { list = (await api(`job-templates?server=${encodeURIComponent(server)}`)).templates; } catch (err) { toast(err.message); return; }
+  const tp = list.find((x) => x.key === $("#tplPick").value);
+  if (!tp) return;
+  const area = $("#jobsYaml");
+  let key = tp.key, n = 2;
+  while (new RegExp(`^${key}:`, "m").test(area.value)) key = `${tp.key}_${n++}`;
+  const text = tp.yaml.replace(new RegExp(`^${tp.key}:`), `${key}:`);
+  area.value = (area.value.trim() ? area.value.replace(/\s*$/, "\n") : "") + text;
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+  area.focus();
+  toast(t("Template added – fill in the placeholders (KEY, URLs) and save"));
+});
+
 $("#bkNow").addEventListener("click", async (e) => {
   e.target.disabled = true;
   $("#bkStatus").textContent = t("Saving…");
@@ -1713,6 +1845,12 @@ function renderConfig(cfg) {
   $("#clientNames").value = Object.entries(cfg.forward_auth.client_names || {}).map(([ip, name]) => `${ip} = ${name}`).join("\n");
   const act = (cfg.notifications || {}).actions || {};
   $("#actUrl").value = act.url || ""; $("#actToken").value = act.token || "";
+  const dn = cfg.dns_prewake || {};
+  $("#dnsUrl").value = dn.url || ""; $("#dnsUser").value = dn.username || ""; $("#dnsPass").value = dn.password || "";
+  $("#dnsClients").value = (dn.clients || []).join(", "); $("#dnsIgnore").value = (dn.ignore_clients || []).join(", ");
+  $("#dnsInterval").value = dn.url && Number(dn.interval_seconds) !== 5 ? dn.interval_seconds : "";
+  renderDnsStatus(overviewMeta.dns);
+  fillTemplates(Object.keys(cfg.servers || {}));
   const fam = cfg.family_page || {};
   $("#famEnabled").checked = !!fam.enabled; $("#famTitle").value = fam.title || "";
   $("#famServers").value = (fam.servers || []).join(", "); $("#famNetworks").value = (fam.networks || []).join(", ");
@@ -1830,6 +1968,13 @@ function serverForm(key, s) {
   $('[data-f="smart.sudo"]', node).checked = !!sm.sudo;
   set("smart.devices", (sm.devices || []).join(", "));
   set("smart.min_hours", sm.enabled && Number(sm.min_hours) !== 12 ? sm.min_hours : "");
+  const pr = s.predict || {};
+  $('[data-f="predict.enabled"]', node).checked = !!pr.enabled;
+  $('[data-f="predict.prewake"]', node).checked = pr.prewake !== false;
+  set("predict.lead_minutes", pr.enabled && Number(pr.lead_minutes) !== 10 ? pr.lead_minutes : "");
+  set("predict.early_sleep_minutes", Number(pr.early_sleep_minutes) ? pr.early_sleep_minutes : "");
+  set("predict.min_share", pr.enabled && Number(pr.min_share) !== 0.5 ? Math.round(Number(pr.min_share) * 100) : "");
+  set("predict.weeks", pr.enabled && Number(pr.weeks) !== 6 ? pr.weeks : "");
   $(".check-disks", node).addEventListener("click", async (e) => {
     const out = $(".disk-result", node);
     const k = $('[data-f="key"]', node).value.trim().toLowerCase();
@@ -1956,6 +2101,13 @@ function serverOptions(node, s) {
     s.smart = { enabled: true, devices: val("smart.devices").split(/[\s,]+/).filter(Boolean), sudo: $('[data-f="smart.sudo"]', node).checked };
     if (val("smart.min_hours") !== "") s.smart.min_hours = Number(val("smart.min_hours"));
   }
+  if ($('[data-f="predict.enabled"]', node).checked) {
+    s.predict = { enabled: true, prewake: $('[data-f="predict.prewake"]', node).checked };
+    if (val("predict.lead_minutes") !== "") s.predict.lead_minutes = Number(val("predict.lead_minutes"));
+    if (val("predict.early_sleep_minutes") !== "") s.predict.early_sleep_minutes = Number(val("predict.early_sleep_minutes"));
+    if (val("predict.min_share") !== "") s.predict.min_share = Number(val("predict.min_share")) / 100;
+    if (val("predict.weeks") !== "") s.predict.weeks = Number(val("predict.weeks"));
+  }
   const method = val("sleep.method");
   if (method) {
     s.sleep = { method };
@@ -2031,6 +2183,8 @@ function collectExtras(cfg) {
   const words = (id) => $(id).value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
   cfg.family_page = { enabled: $("#famEnabled").checked, title: $("#famTitle").value.trim(), servers: words("#famServers").map((x) => x.toLowerCase()),
     networks: words("#famNetworks"), trusted_proxies: words("#famProxies"), allow_wake: $("#famAllowWake").checked };
+  cfg.dns_prewake = { url: $("#dnsUrl").value.trim(), username: $("#dnsUser").value.trim(), password: $("#dnsPass").value,
+    clients: words("#dnsClients"), ignore_clients: words("#dnsIgnore"), interval_seconds: Number($("#dnsInterval").value) || 5 };
   cfg.config_backup = { repo: $("#bkRepo").value.trim(), token: $("#bkToken").value.trim(), branch: $("#bkBranch").value.trim() || "main",
     path: $("#bkPath").value.trim() || "config.yaml", secrets: $("#bkSecrets").checked };
   return cfg;

@@ -140,6 +140,9 @@
       },
       "last_wake_energy": {
         "name": "Energy of the last wake"
+      },
+      "predicted_use": {
+        "name": "Predicted use"
       }
     },
     "switch": {

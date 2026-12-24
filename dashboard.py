@@ -126,6 +126,12 @@ def config_for_editing(raw: dict) -> dict:
         server["smart"] = {"enabled": server.get("smart") not in (None, False, {}, ""),
                            "devices": [d for d in re.split(r"[,\s]+", devs) if d] if isinstance(devs, str) else _as_list(devs),
                            "sudo": bool(sm.get("sudo")), "min_hours": sm.get("min_hours", 12)}
+        pr = server.get("predict")
+        prd = {"prewake": True} if pr is True else (dict(pr) if isinstance(pr, dict) else {})
+        server["predict"] = {"enabled": bool(prd) and bool(prd.get("enabled", True)),
+                             "prewake": bool(prd.get("prewake", True)), "lead_minutes": prd.get("lead_minutes", 10),
+                             "early_sleep_minutes": prd.get("early_sleep_minutes", 0),
+                             "min_share": prd.get("min_share", 0.5), "weeks": prd.get("weeks", 6)}
         for key, svc in (server.get("services") or {}).items():
             svc.setdefault("hosts", [])
             by_service[str(key).lower()] = svc
@@ -211,6 +217,11 @@ def config_for_editing(raw: dict) -> dict:
     data["config_backup"] = {"repo": bk.get("repo", ""), "token": MASK if bk.get("token") else "",
                              "branch": bk.get("branch", "main"), "path": bk.get("path", "config.yaml"),
                              "secrets": bool(bk.get("secrets"))}
+    dn = data.get("dns_prewake") if isinstance(data.get("dns_prewake"), dict) else {}
+    data["dns_prewake"] = {"url": dn.get("url", ""), "username": dn.get("username", ""),
+                           "password": MASK if dn.get("password") else "",
+                           "clients": _words(dn.get("clients")), "ignore_clients": _words(dn.get("ignore_clients")),
+                           "interval_seconds": dn.get("interval_seconds", 5)}
     jobs_raw = data.pop("jobs", None)
     data["jobs_yaml"] = mask_token(yaml.safe_dump(jobs_raw, sort_keys=False, allow_unicode=True,
                                                   default_flow_style=False)) if jobs_raw else ""
@@ -221,7 +232,7 @@ def _restore_secrets(data: dict, previous: dict) -> dict:
     """Masked secrets from the form are replaced with the values on disk."""
     data = copy.deepcopy(data)
     for section, key in (("homeassistant", "token"), ("mqtt", "password"), ("primary", "token"),
-                         ("config_backup", "token")):
+                         ("config_backup", "token"), ("dns_prewake", "password")):
         sec = data.get(section)
         if isinstance(sec, dict) and sec.get(key) == MASK:
             old = (previous or {}).get(section)
@@ -351,6 +362,19 @@ def _clean_server(s: dict) -> dict:
         if sm.get("min_hours") not in (None, "") and float(sm["min_hours"]) != 12:
             clean["min_hours"] = float(sm["min_hours"])
         server["smart"] = clean or True
+    pr = server.pop("predict", None)
+    if pr is True:
+        server["predict"] = True
+    elif isinstance(pr, dict) and pr.get("enabled", True) and pr.get("enabled") is not False:
+        if pr.get("enabled") or set(pr) - {"enabled"}:
+            defaults = {"lead_minutes": 10, "early_sleep_minutes": 0, "min_share": 0.5, "weeks": 6}
+            clean = {}
+            if not pr.get("prewake", True):
+                clean["prewake"] = False
+            for k, d in defaults.items():
+                if pr.get(k) not in (None, "") and float(pr[k]) != d:
+                    clean[k] = int(float(pr[k])) if k == "weeks" else float(pr[k])
+            server["predict"] = clean or True
     return server
 
 
@@ -452,6 +476,20 @@ def _clean_for_file(data: dict) -> dict:
         if bk.get("secrets"):
             clean_b["secrets"] = True
         out["config_backup"] = clean_b
+    dn = data.get("dns_prewake") if isinstance(data.get("dns_prewake"), dict) else {}
+    if str(dn.get("url") or "").strip():
+        clean_d: dict[str, Any] = {"url": str(dn["url"]).strip()}
+        if str(dn.get("username") or "").strip():
+            clean_d["username"] = str(dn["username"]).strip()
+            clean_d["password"] = str(dn.get("password") or "")
+        for k in ("clients", "ignore_clients"):
+            v = dn.get(k)
+            v = [x for x in re.split(r"[,\s]+", v) if x] if isinstance(v, str) else _as_list(v)
+            if v:
+                clean_d[k] = v
+        if dn.get("interval_seconds") not in (None, "") and float(dn["interval_seconds"]) != 5:
+            clean_d["interval_seconds"] = float(dn["interval_seconds"])
+        out["dns_prewake"] = clean_d
     ha = data.get("homeassistant") or {}
     if str(ha.get("url") or "").strip():
         out["homeassistant"] = {"url": str(ha["url"]).strip(), "token": str(ha.get("token") or "")}
@@ -668,7 +706,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                   "backup", "restore", "list_tokens", "create_token", "delete_token", "list_passkeys",
                   "passkey_register_options", "passkey_register", "delete_passkey", "add_note", "delete_note",
                   "apply_suggestion", "dismiss_suggestion", "check_update", "get_ledger", "dismiss_false_wake",
-                  "backup_config_now", "list_quarantine", "release_quarantine", "check_disks"}
+                  "backup_config_now", "list_quarantine", "release_quarantine", "check_disks",
+                  "job_templates", "dns_test"}
     streams = {"n": 0}
     streams_lock = threading.Lock()
     MAX_STREAMS = 8
@@ -832,6 +871,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 "needed_by": [cfg.servers[d].name for d in cfg.dependents_of(skey)],
                 "power_cycle": server.power_cycle.entity_id if server.power_cycle else "",
                 "disks": smart_mod.summary(state.smart_result(skey)) if server.smart else None,
+                "prediction": state.prediction(skey) if server.predict else None,
                 **info,
             })
         mq = auto.mqtt
@@ -854,6 +894,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                        quarantine=state.quarantined() if role() == "admin" else [],
                        client_names=cfg.client_names if role() == "admin" else {},
                        family_page=bool(cfg.family_page),
+                       dns=dns_status() if role() == "admin" else None,
                        jobs=jobs_for_user(),
                        mqtt={"enabled": bool(cfg.mqtt and cfg.mqtt.enabled),
                              "connected": bool(mq and mq.connected)})
@@ -1831,6 +1872,41 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
     # -- jobs ------------------------------------------------------------------------------------ #
     def jobs_for_user() -> list[dict]:
         return [{"key": k, **v} for k, v in state.jobs.info().items() if may_use(v["server"])]
+
+    @bp.get("/api/job-templates")
+    def job_templates():
+        import jobs as jobs_mod
+        server = str(request.args.get("server") or "").lower()
+        if server and server not in state.cfg.servers:
+            return err(400, "Unknown server")
+        return jsonify(ok=True, templates=jobs_mod.templates(server or next(iter(state.cfg.servers), "SERVER")))
+
+    # -- DNS pre-wake ---------------------------------------------------------------------------- #
+    def dns_status() -> dict | None:
+        if not state.cfg.dns_prewake:
+            return None
+        watcher = app.config.get("DNS")
+        return dict(watcher.status) if watcher else None
+
+    @bp.post("/api/dns/test")
+    def dns_test():
+        import dnswake
+        body = request.get_json(silent=True) or {}
+        old = state.cfg.dns_prewake
+        raw = {k: body.get(k) for k in ("url", "username", "password", "interval_seconds")}
+        if raw.get("password") == MASK:
+            raw["password"] = old.password if old else ""
+        try:
+            cfg = dnswake.parse_dns(raw)
+            if not cfg:
+                return err(400, "No URL")
+            entries = dnswake.fetch(cfg, limit=50)
+        except dnswake.DnsError as e:
+            return err(400, str(e))
+        hosts = state.cfg.host_service_map
+        seen = dnswake.lookups(entries)
+        mine = [h for _, h, _ in seen if h in hosts]
+        return jsonify(ok=True, entries=len(seen), matching=len(mine), hosts=sorted(set(mine))[:10])
 
     @bp.get("/api/jobs")
     def list_jobs():

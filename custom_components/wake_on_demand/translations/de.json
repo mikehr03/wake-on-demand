@@ -140,6 +140,9 @@
       },
       "last_wake_energy": {
         "name": "Strom des letzten Weckens"
+      },
+      "predicted_use": {
+        "name": "Voraussichtliche Nutzung"
       }
     },
     "switch": {

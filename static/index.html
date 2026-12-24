@@ -101,6 +101,11 @@
           <div id="ledgerClients" data-dyn></div>
           <details><summary class="small">Last wakes</summary><div id="ledgerWakes" data-dyn></div></details>
         </div>
+        <div class="card admin-only" id="usageCard" hidden>
+          <h3>Usage pattern</h3>
+          <p class="muted small">In how many of the last weeks a request really used the server, per weekday and hour. The prediction wakes the server shortly before the usual times and lets it sleep sooner outside them.</p>
+          <div id="usageGrid" data-dyn></div>
+        </div>
         <div id="charts" data-dyn class="charts"></div>
         <div class="card admin-only">
           <h3>Export</h3>
@@ -369,6 +374,13 @@
     - sabnzbd: {url: http://192.168.1.20:8080, api_key: KEY, action: pause_pp}
     - sleep"></textarea>
             <p class="muted small">YAML, as under jobs: in config.yaml. Keys shown as ******** stay as they are.</p>
+            <div class="row-wrap">
+              <label>Add from template<select id="tplPick"></select></label>
+              <label>for server<select id="tplServer"></select></label>
+              <button type="button" class="ghost small" id="tplAdd">Add</button>
+            </div>
+            <p class="muted small" id="tplDesc" data-dyn></p>
+            <p class="muted small">Chains: with then, a job starts other jobs after a run without errors, e.g. then: [offsite_backup] after the night import.</p>
             <p class="muted small">Cheapest hour: with cheapest, a job runs in the cheapest stretch of a time window, e.g. cheapest: {window: "00:00-06:00", hours: 2}. The prices come from the price sensor (Settings → Energy) – Nord Pool, EPEX Spot, Tibber or Energi Data Service publish the prices of today and tomorrow there. Without prices the job starts when the window begins.</p>
           </div>
 
@@ -384,6 +396,20 @@
             </div>
             <label class="check"><input type="checkbox" id="famAllowWake"> Show the "Wake" button</label>
             <p class="muted small" id="famLink" data-dyn></p>
+          </div>
+
+          <div class="card">
+            <h3>Wake on DNS lookup</h3>
+            <p class="muted small">Reads the query log of AdGuard Home. When a device resolves the hostname of a service, the server starts waking a few seconds before the first request arrives. Quiet hours, UPS, wake limit and quarantine apply as for requests.</p>
+            <div class="grid4">
+              <label class="span2">AdGuard Home<input id="dnsUrl" placeholder="http://192.168.7.4:3000"></label>
+              <label>User<input id="dnsUser" autocomplete="off"></label>
+              <label>Password<input id="dnsPass" type="password" autocomplete="new-password"></label>
+              <label class="span2">Only these devices (empty = all)<input id="dnsClients" placeholder="192.168.7.40, 192.168.10.0/24"></label>
+              <label>Ignore<input id="dnsIgnore" placeholder="192.168.7.67"></label>
+              <label>Check every (s)<input id="dnsInterval" type="number" min="2" max="60" step="1" placeholder="5"></label>
+            </div>
+            <div class="row-wrap"><button type="button" class="ghost small" id="dnsTest">Test connection</button><span class="small" id="dnsStatus" data-dyn></span></div>
           </div>
 
           <div class="card">
@@ -623,6 +649,16 @@
         </div>
         <p class="muted small">Reads the SMART data over the SSH login of the sleep settings (needs smartmontools on the server) and warns when a disk fails its self-assessment, gets new bad sectors, is worn out or too hot.</p>
         <div class="row-wrap"><button type="button" class="ghost small check-disks">Check disks now</button><span class="disk-result small"></span></div>
+        <h4>Prediction</h4>
+        <div class="grid4">
+          <label class="check"><input type="checkbox" data-f="predict.enabled"> Learn when the server is needed</label>
+          <label class="check"><input type="checkbox" data-f="predict.prewake"> Wake shortly before</label>
+          <label>Minutes before<input data-f="predict.lead_minutes" type="number" min="0" max="120" step="1" placeholder="10"></label>
+          <label>Sleep sooner when not needed (min)<input data-f="predict.early_sleep_minutes" type="number" min="0" step="1" placeholder="off"></label>
+          <label>Counts as usual from (% of weeks)<input data-f="predict.min_share" type="number" min="10" max="100" step="5" placeholder="50"></label>
+          <label>Look back (weeks)<input data-f="predict.weeks" type="number" min="2" max="26" step="1" placeholder="6"></label>
+        </div>
+        <p class="muted small">Uses the wake history: per weekday and hour, in how many of the last weeks a request really used the server (false wakes don't count). It needs at least two weeks of history.</p>
       </details>
       <h4>Services</h4>
       <table class="table services-table">

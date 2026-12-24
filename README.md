@@ -483,6 +483,17 @@ All new options are off unless configured. Examples for each are in `config.exam
   as `********` unless `secrets: true`.
 - **Metrics** – energy, cost and false wakes per server, job runs and durations, quarantined
   clients and disk health for Prometheus and the Grafana dashboard.
+- **Job templates and chains** – Settings → Jobs → "Add from template" inserts a ready-made
+  job (night import, offsite backup, update window, ZFS scrub). `then: [backup]` on a job
+  starts the next job after a run without errors.
+- **Sleep prediction** – `predict: true` on a server learns from the used wakes of the last 6
+  weeks when it is needed and wakes it 10 minutes before. `early_sleep_minutes: 15` lets it
+  sleep sooner outside the usual times. Statistics → Usage pattern shows what it learned.
+- **Wake on a DNS lookup** – `dns_prewake: {url: http://192.168.7.4:3000, username, password}`
+  reads the AdGuard Home query log and starts waking as soon as a device resolves a service's
+  hostname. Put the reverse proxy under `ignore_clients`, it resolves names too.
+- **Lovelace card** – with the HACS integration add a card `type: custom:wake-on-demand-card`
+  with `entity:` set to any entity of a server (see `docs/homeassistant/integration.md`).
 
 ### Login through Authelia or Authentik (optional)
 

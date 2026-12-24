@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import busy as busy_mod
 import power
+import predict as predict_mod
 import timeplan
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -123,6 +124,7 @@ class Automation:
                 state.ledger.tick(key, is_up, False, now)
                 continue
             self._scheduled_wake(key, server, since, now)
+            self._prewake(key, server, is_up, now)
             holds: list[dict] = []
             self._calendar(key, server, is_up, now, holds)
             self._backup_window(key, server, is_up, now, holds)
@@ -186,6 +188,31 @@ class Automation:
             self.state.note_activity(key)   # give it the full idle time before auto-sleep
             self.state.wake_server(key, source="schedule")
 
+    def _prewake(self, key: str, server: Any, is_up: bool, now: float) -> None:
+        """Predict: wake shortly before the time the server is usually needed."""
+        p = server.predict
+        if not p or not p.prewake:
+            return
+        state = self.state
+        info = state.prediction(key, now)
+        at = (info or {}).get("next_use")
+        if not at or not at - p.lead_minutes * 60 <= now < at + 300:
+            return
+        done = f"predict:{key}"
+        slot = str(round(at))
+        if state.events.kv_get(done) == slot:
+            return
+        state.events.kv_set(done, slot)
+        if is_up:
+            state.note_activity(key)   # already up: keep it until the usual time
+            return
+        if not state.runtime.enabled(key, "wake_schedule") or state.quiet_now(server) or state.on_battery:
+            return
+        LOG.info("Predicted use of %s at %s (%d %% of the weeks) – waking now", server.name,
+                 time.strftime("%H:%M", time.localtime(at)), round(100 * (info.get("next_share") or 0)))
+        state.note_activity(key)
+        state.wake_server(key, source="prediction")
+
     def _auto_sleep(self, key: str, server: Any, is_up: bool, up: dict[str, bool], now: float) -> None:
         state = self.state
         if not (server.auto_sleep_minutes and server.sleep and is_up):
@@ -239,6 +266,11 @@ class Automation:
         p = self.state.cfg.presence
         if p and p.away_idle_minutes and self.home is False:
             limit = min(limit, p.away_idle_minutes * 60)
+        pred = getattr(server, "predict", None)
+        if pred and pred.early_sleep_minutes and pred.early_sleep_minutes * 60 < limit:
+            model = self.state.prediction_model(server.key)
+            if model is not None and predict_mod.quiet_ahead(model, time.time(), low_share=pred.low_share):
+                limit = pred.early_sleep_minutes * 60
         return limit
 
     # -- energy (Home Assistant power sensor) ---------------------------------- #
