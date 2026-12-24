@@ -32,5 +32,5 @@ New here? Start with the [quick start](../README.md#-quick-start), then set up y
 | [API and webhooks](api.md) | Endpoints, tokens, Sonarr/Radarr |
 | [Development](development.md) | Running the tests |
 
-Features marked **(1.6)** are new in the next release. Everything optional is off until you
+Features marked **(1.6)** need version 1.6 or newer. Everything optional is off until you
 configure it, unless a page says otherwise.

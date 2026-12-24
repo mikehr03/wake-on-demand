@@ -2,7 +2,9 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
-## Unreleased
+## 1.6.0 – 2026-12-24
+
+Drop-in update for 1.5: no new dependencies, no changes to existing options.
 
 ### Fewer false wakes, cheaper jobs, more insight
 
@@ -23,7 +25,7 @@ All notable changes to wake-on-demand. New options are always off until you conf
 - **Wake on a DNS lookup** (`dns_prewake:`): reads the AdGuard Home query log and starts the server as soon as a device resolves the hostname of a service – a few seconds earlier than the first request. Quiet hours, UPS, wake limit and quarantine apply; these wakes are judged by the ledger like requests. "Test connection" in the settings.
 - **Lovelace card** `custom:wake-on-demand-card`: status, boot progress, power and cost, disk warning, prediction, jobs with run/cancel and wake/sleep/keep-awake buttons for one server. The HACS integration loads it itself.
 
-### Polish before 1.6
+### More polish
 
 - **Self-check covers more**: reads the DNS query log (AdGuard Home or Pi-hole) and counts matching lookups, checks that the Git backup token may write (and warns about a public repo with `secrets: true`), runs `smartctl --version` on awake servers with `smart:` (hints for a missing tool or a sudo password), and checks the ntfy buttons: URL reachable and token with permission `control`.
 - **Connected plugins and instances**: the overview lists every Zoraxy plugin and second instance that talked to this one, with type, plugin version, last contact and last wake request. The Zoraxy plugin identifies itself with its User-Agent.
@@ -34,6 +36,11 @@ All notable changes to wake-on-demand. New options are always off until you conf
 - **Job template "Scan the Jellyfin library"**: wake, ask Jellyfin to scan, wait 15 minutes, sleep. Chain it after the night import with `then: [jellyfin_scan]`.
 - **Visual editor for the Lovelace card**: server, name and "show jobs" can be picked in the card dialog, no YAML needed.
 - **Progress on the family page**: a progress bar from the typical boot time while a server starts ("takes longer than usual" when it is late, a running bar when the time is not known yet) and "Ready!" once it is up.
+
+### Look and documentation
+
+- New icon and banner. Home Assistant shows the icon for the HACS integration (Home Assistant 2026.3 or newer).
+- The README is short now; the details moved to `docs/`, sorted by topic.
 
 ### Fixed
 
