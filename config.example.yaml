@@ -278,11 +278,12 @@ forward_auth:
 #     steps: [wake, {command: "zpool scrub tank"}, wait_idle, sleep]
 #     then: [import]                  # start these jobs after a run without errors
 # Ready-made jobs: Settings → Jobs → "Add from template" (night import, offsite backup,
-# update window, ZFS scrub).
+# update window, ZFS scrub, Jellyfin library scan).
 
-# Optional: wake on a DNS lookup. Reads the AdGuard Home query log; when a device resolves the
-# hostname of a service, the server starts a few seconds before the first request.
+# Optional: wake on a DNS lookup. Reads the AdGuard Home or Pi-hole 6 query log; when a device
+# resolves the hostname of a service, the server starts a few seconds before the first request.
 # dns_prewake:
+#   type: adguard                     # or pihole (then only url and password, an app password works)
 #   url: http://192.168.7.4:3000
 #   username: admin
 #   password: ""

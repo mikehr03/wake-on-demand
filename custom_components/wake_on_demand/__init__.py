@@ -27,7 +27,7 @@ type WodConfigEntry = ConfigEntry[WodCoordinator]
 LOG = logging.getLogger(__name__)
 CARD_URL = "/wake_on_demand/wake-on-demand-card.js"
 CARD_FILE = Path(__file__).parent / "frontend" / "wake-on-demand-card.js"
-CARD_VERSION = "1.6.0"
+CARD_VERSION = "1.6.1"
 
 TARGET = vol.Schema({vol.Required(ATTR_DEVICE_ID): vol.All(cv.ensure_list, [cv.string])}, extra=vol.ALLOW_EXTRA)
 KEEP_AWAKE = TARGET.extend({vol.Required("hours"): vol.All(vol.Coerce(float), vol.Range(min=-1, max=8760))})

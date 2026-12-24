@@ -1,4 +1,4 @@
-"""Wake on a DNS lookup: read the AdGuard Home query log and wake a server as soon as a
+"""Wake on a DNS lookup: read the AdGuard Home (or Pi-hole 6) query log and wake a server as soon as a
 client resolves one of its hostnames – a few seconds before the first request arrives::
 
     dns_prewake:
@@ -8,6 +8,7 @@ client resolves one of its hostnames – a few seconds before the first request 
       clients: ["192.168.1.40"]        # optional: only lookups of these clients (IP or network)
       ignore_clients: ["192.168.1.2"]  # optional: e.g. the reverse proxy itself
       interval_seconds: 5
+      # type: pihole                   # Pi-hole 6 instead: url http://pi.hole, password = web/app password
 
 The same rules as for requests apply: quiet hours, UPS, wake limit and quarantine.
 """
@@ -47,6 +48,11 @@ class DnsConfig:
     clients: tuple = ()
     ignore_clients: tuple = ()
     interval: float = 5.0
+    kind: str = "adguard"           # adguard | pihole
+
+
+def source_name(cfg: DnsConfig) -> str:
+    return "Pi-hole" if cfg.kind == "pihole" else "AdGuard Home"
 
 
 def _nets(raw: Any, where: str) -> tuple:
@@ -69,16 +75,19 @@ def parse_dns(raw: Any) -> DnsConfig | None:
         return None
     url = str(raw.get("url") or "").strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
-        raise DnsError("dns_prewake.url must be the address of AdGuard Home, e.g. http://192.168.7.4:3000")
+        raise DnsError("dns_prewake.url must be the address of AdGuard Home or Pi-hole, e.g. http://192.168.7.4:3000")
     try:
         interval = float(raw.get("interval_seconds") or 5)
     except (TypeError, ValueError):
         raise DnsError("dns_prewake.interval_seconds must be a number") from None
     if not 2 <= interval <= 60:
         raise DnsError("dns_prewake.interval_seconds must be between 2 and 60")
+    kind = str(raw.get("type") or "adguard").strip().lower()
+    if kind not in ("adguard", "pihole"):
+        raise DnsError("dns_prewake.type must be adguard or pihole")
     return DnsConfig(url, str(raw.get("username") or "").strip(), str(raw.get("password") or ""),
                      _nets(raw.get("clients") or [], "dns_prewake.clients"),
-                     _nets(raw.get("ignore_clients") or [], "dns_prewake.ignore_clients"), interval)
+                     _nets(raw.get("ignore_clients") or [], "dns_prewake.ignore_clients"), interval, kind)
 
 
 def parse_time(value: str) -> float | None:
@@ -96,8 +105,63 @@ def parse_time(value: str) -> float | None:
         return None
 
 
+_PIHOLE_SID: dict[str, tuple[str, float]] = {}   # url -> (session id, valid until)
+
+
+def _pihole_json(req: urllib.request.Request) -> Any:
+    with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310 - user-configured URL
+        return json.loads(resp.read(4_000_000) or b"{}")
+
+
+def _pihole_login(cfg: DnsConfig) -> str:
+    if not cfg.password:
+        return ""   # Pi-hole without a password needs no session
+    sid, until = _PIHOLE_SID.get(cfg.url, ("", 0.0))
+    if sid and time.time() < until:
+        return sid
+    req = urllib.request.Request(f"{cfg.url}/api/auth", data=json.dumps({"password": cfg.password}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    try:
+        data = _pihole_json(req)
+    except urllib.error.HTTPError as err:
+        raise DnsError("Pi-hole refused the password" if err.code in (400, 401, 403)
+                       else f"Pi-hole answered HTTP {err.code}") from None
+    except (urllib.error.URLError, OSError, ValueError) as err:
+        raise DnsError(f"Pi-hole not reachable: {getattr(err, 'reason', err)}") from None
+    sess = (data or {}).get("session") or {}
+    if not sess.get("valid") or not sess.get("sid"):
+        raise DnsError("Pi-hole refused the password")
+    _PIHOLE_SID[cfg.url] = (sess["sid"], time.time() + max(60, float(sess.get("validity") or 300)) - 30)
+    return sess["sid"]
+
+
+def fetch_pihole(cfg: DnsConfig, limit: int = 200) -> list[dict]:
+    """Pi-hole 6: GET /api/queries with a session."""
+    for attempt in (1, 2):
+        sid = _pihole_login(cfg)
+        headers = {"Accept": "application/json"}
+        if sid:
+            headers["X-FTL-SID"] = sid
+        req = urllib.request.Request(f"{cfg.url}/api/queries?" + urllib.parse.urlencode({"length": limit}),
+                                     headers=headers)
+        try:
+            data = _pihole_json(req)
+        except urllib.error.HTTPError as err:
+            if err.code == 401 and attempt == 1:
+                _PIHOLE_SID.pop(cfg.url, None)    # session expired: log in again
+                continue
+            raise DnsError("Pi-hole refused the login (401)" if err.code == 401
+                           else f"Pi-hole answered HTTP {err.code}") from None
+        except (urllib.error.URLError, OSError, ValueError) as err:
+            raise DnsError(f"Pi-hole not reachable: {getattr(err, 'reason', err)}") from None
+        return (data.get("queries") or []) if isinstance(data, dict) else []
+    return []
+
+
 def fetch(cfg: DnsConfig, limit: int = 200) -> list[dict]:
     """The newest entries of the query log."""
+    if cfg.kind == "pihole":
+        return fetch_pihole(cfg, limit)
     url = f"{cfg.url}/control/querylog?" + urllib.parse.urlencode({"limit": limit})
     headers = {"Accept": "application/json"}
     if cfg.username:
@@ -121,11 +185,15 @@ def lookups(entries: list[dict]) -> list[tuple[float, str, str]]:
     for e in entries:
         if not isinstance(e, dict):
             continue
-        ts = parse_time(e.get("time"))
+        t = e.get("time")
+        ts = float(t) if isinstance(t, (int, float)) else parse_time(t)     # Pi-hole: unix time
         q = e.get("question") or {}
-        host = str(q.get("name") or q.get("host") or "").strip().lower().rstrip(".")
+        host = str(q.get("name") or q.get("host") or e.get("domain") or "").strip().lower().rstrip(".")
+        client = e.get("client")
+        if isinstance(client, dict):                                        # Pi-hole: {ip, name}
+            client = client.get("ip")
         if ts and host:
-            out.append((ts, host, str(e.get("client") or "").strip()))
+            out.append((ts, host, str(client or "").strip()))
     return sorted(out)
 
 

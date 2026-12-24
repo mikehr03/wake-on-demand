@@ -218,7 +218,7 @@ def config_for_editing(raw: dict) -> dict:
                              "branch": bk.get("branch", "main"), "path": bk.get("path", "config.yaml"),
                              "secrets": bool(bk.get("secrets"))}
     dn = data.get("dns_prewake") if isinstance(data.get("dns_prewake"), dict) else {}
-    data["dns_prewake"] = {"url": dn.get("url", ""), "username": dn.get("username", ""),
+    data["dns_prewake"] = {"type": dn.get("type", "adguard"), "url": dn.get("url", ""), "username": dn.get("username", ""),
                            "password": MASK if dn.get("password") else "",
                            "clients": _words(dn.get("clients")), "ignore_clients": _words(dn.get("ignore_clients")),
                            "interval_seconds": dn.get("interval_seconds", 5)}
@@ -479,6 +479,10 @@ def _clean_for_file(data: dict) -> dict:
     dn = data.get("dns_prewake") if isinstance(data.get("dns_prewake"), dict) else {}
     if str(dn.get("url") or "").strip():
         clean_d: dict[str, Any] = {"url": str(dn["url"]).strip()}
+        if str(dn.get("type") or "adguard") == "pihole":
+            clean_d = {"type": "pihole", **clean_d}
+            if str(dn.get("password") or ""):
+                clean_d["password"] = str(dn["password"])
         if str(dn.get("username") or "").strip():
             clean_d["username"] = str(dn["username"]).strip()
             clean_d["password"] = str(dn.get("password") or "")
@@ -895,6 +899,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                        client_names=cfg.client_names if role() == "admin" else {},
                        family_page=bool(cfg.family_page),
                        dns=dns_status() if role() == "admin" else None,
+                       peers=core.peer_list(events) if role() == "admin" else [],
                        jobs=jobs_for_user(),
                        mqtt={"enabled": bool(cfg.mqtt and cfg.mqtt.enabled),
                              "connected": bool(mq and mq.connected)})
@@ -1457,6 +1462,38 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 f"{cfg.mqtt.host}" + ("" if mq and mq.connected else " – not connected"))
         if cfg.notifications.targets:
             add("app", "Notifications", "ok", f"{len(cfg.notifications.targets)} target(s)")
+        act = cfg.notifications.actions
+        if act:
+            ok_tok, _ = tokens_mod.check(act.token, "control", cfg.api_token, cfg.api_tokens)
+            try:
+                with urllib.request.urlopen(f"{act.url}/health", timeout=5) as resp:  # noqa: S310
+                    body = json.loads(resp.read(10000) or b"{}")
+                looks = isinstance(body, dict) and "status" in body
+                add("Notifications", "ntfy buttons", "ok" if looks and ok_tok else "warn",
+                    act.url + ("" if looks else " answers, but not like wake-on-demand") +
+                    ("" if ok_tok else " – the token has no permission control"))
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                add("Notifications", "ntfy buttons", "warn",
+                    f"{act.url} not reachable from here ({getattr(e, 'reason', e)}) – the phone must reach it")
+        if cfg.dns_prewake:
+            import dnswake
+            try:
+                seen = dnswake.lookups(dnswake.fetch(cfg.dns_prewake, limit=100))
+                mine = sum(1 for _, h, _ in seen if h in cfg.host_service_map)
+                add("DNS pre-wake", dnswake.source_name(cfg.dns_prewake), "ok",
+                    f"{cfg.dns_prewake.url} – {len(seen)} lookups in the log, {mine} for your services")
+            except dnswake.DnsError as e:
+                add("DNS pre-wake", dnswake.source_name(cfg.dns_prewake), "error", str(e))
+        if cfg.config_backup:
+            import gitbackup
+            add("app", "Config backup", *gitbackup.check(cfg.config_backup))
+        for key, srv in cfg.servers.items():
+            if not srv.smart:
+                continue
+            if any(probes[k].result() for k, s in cfg.services.items() if s.server == key):
+                add(srv.name, "smartctl", *smart_mod.probe(srv))
+            else:
+                add(srv.name, "smartctl", "warn", "server asleep – checked after the next wake")
         if cfg.primary:
             try:
                 st = state.peer.status(cfg.primary)
@@ -1467,14 +1504,11 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                         f" – unknown there: {', '.join(missing)} (these are woken from here)" if missing else ""))
             except Exception as e:  # noqa: BLE001
                 add("Instances", "Primary", "error", f"{cfg.primary.url}: {e} – this instance wakes on its own")
-        for key in [r for r in events.kv_keys("peer_seen:")]:
-            try:
-                seen = json.loads(events.kv_get(key, "{}"))
-            except ValueError:
-                continue
-            age = time.time() - float(seen.get("ts") or 0)
-            add("Instances", f"Follower {key.split(':', 1)[1]}", "ok" if age < 86400 else "warn",
-                f"{seen.get('ip', '')}, last contact {round(age / 60)} min ago")
+        for p in core.peer_list(events):
+            age = time.time() - float(p["last"] or 0)
+            what = "Zoraxy plugin" if p["kind"] == "zoraxy" else "Follower"
+            add("Instances", f"{what} {p['name']}", "ok" if age < 86400 else "warn",
+                f"{p['ip']}, last contact {round(age / 60)} min ago")
         if cfg.api_tokens:
             add("app", "API tokens", "ok", ", ".join(f"{t.name} ({', '.join(sorted(t.scopes))})"
                                                      for t in cfg.api_tokens))
@@ -1893,7 +1927,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         import dnswake
         body = request.get_json(silent=True) or {}
         old = state.cfg.dns_prewake
-        raw = {k: body.get(k) for k in ("url", "username", "password", "interval_seconds")}
+        raw = {k: body.get(k) for k in ("type", "url", "username", "password", "interval_seconds")}
         if raw.get("password") == MASK:
             raw["password"] = old.password if old else ""
         try:

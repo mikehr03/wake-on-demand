@@ -493,7 +493,16 @@ All new options are off unless configured. Examples for each are in `config.exam
   reads the AdGuard Home query log and starts waking as soon as a device resolves a service's
   hostname. Put the reverse proxy under `ignore_clients`, it resolves names too.
 - **Lovelace card** – with the HACS integration add a card `type: custom:wake-on-demand-card`
-  with `entity:` set to any entity of a server (see `docs/homeassistant/integration.md`).
+  with `entity:` set to any entity of a server (see `docs/homeassistant/integration.md`). The
+  card has a visual editor, so it can be set up without YAML.
+- **Pi-hole 6** – `dns_prewake: {type: pihole, url: http://192.168.7.5, password: …}` reads the
+  Pi-hole query log instead of AdGuard Home.
+- **Connected plugins** – the overview lists the Zoraxy plugins and second instances that talk
+  to this one, with version, last contact and last wake request.
+- **More self-checks** – DNS query log, Git backup token, smartctl on the servers and the ntfy
+  buttons are part of Settings → Self-check.
+- **Jellyfin library scan** – a new job template; chain it after the night import.
+- **Family page** – shows a progress bar while a server starts and "Ready!" when it is up.
 
 ### Login through Authelia or Authentik (optional)
 

@@ -234,7 +234,8 @@ class Automation:
             return  # e.g. the NAS stays up while the media server that needs it is awake
         if now < self.busy_until.get(key, 0):
             return
-        reason = f"idle {round(idle / 60)} min" + (", nobody home" if self.home is False else "")
+        reason = f"idle {round(idle / 60)} min" + (", nobody home" if self.home is False else "") + (
+            ", usually not needed now" if self.early_sleep(server) else "")
         self.start_sleep(key, server, "auto", reason, now)
 
     def start_sleep(self, key: str, server: Any, source: str, reason: str, now: float) -> None:
@@ -266,12 +267,17 @@ class Automation:
         p = self.state.cfg.presence
         if p and p.away_idle_minutes and self.home is False:
             limit = min(limit, p.away_idle_minutes * 60)
-        pred = getattr(server, "predict", None)
-        if pred and pred.early_sleep_minutes and pred.early_sleep_minutes * 60 < limit:
-            model = self.state.prediction_model(server.key)
-            if model is not None and predict_mod.quiet_ahead(model, time.time(), low_share=pred.low_share):
-                limit = pred.early_sleep_minutes * 60
+        if self.early_sleep(server) and server.predict.early_sleep_minutes * 60 < limit:
+            limit = server.predict.early_sleep_minutes * 60
         return limit
+
+    def early_sleep(self, server: Any) -> bool:
+        """Prediction: the server is usually not needed now and in the next hours."""
+        pred = getattr(server, "predict", None)
+        if not pred or not pred.early_sleep_minutes:
+            return False
+        model = self.state.prediction_model(server.key)
+        return model is not None and predict_mod.quiet_ahead(model, time.time(), low_share=pred.low_share)
 
     # -- energy (Home Assistant power sensor) ---------------------------------- #
     def _sample_energy(self, key: str, server: Any, is_up: bool, now: float) -> bool:
