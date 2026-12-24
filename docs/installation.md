@@ -17,8 +17,8 @@ docker run -d --name wake-on-demand --network host --restart unless-stopped \
 
 - `--network host` is required so the broadcast reaches your LAN.
 - The forward-auth API listens on port `8080`, the dashboard on port `8081`.
-- Image tags: `1` (latest 1.x, recommended), a minor version such as `1.5`, an exact version
-  such as `1.5.0`, and `latest`.
+- Image tags: `1` (latest 1.x, recommended), a minor version such as `1.6`, an exact version
+  such as `1.6.0`, and `latest`.
 - To build it yourself, clone this repo and use `build: .` in the compose file.
 
 ### File permissions
@@ -48,6 +48,17 @@ docker compose pull && docker compose up -d
 
 Afterwards open **Settings → Self-check** in the dashboard. It lists anything that is missing.
 What changed in each version is in the [changelog](../CHANGELOG.md).
+
+### From 1.5 to 1.6
+
+No new dependencies, no database changes. Besides pulling the image:
+
+- If you use the HACS integration, update it in HACS as well and restart Home Assistant. It brings the
+  Lovelace card and the sensors "Predicted use" and "Disk problem".
+- Reload the browser once (or clear the cache of the installed app), so the dashboard loads the new
+  version.
+- Run **Settings → Self-check**. It now also tests the DNS query log, the Git backup token, `smartctl`
+  on awake servers and the ntfy buttons.
 
 ### From 1.4 to 1.5
 
