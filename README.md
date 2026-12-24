@@ -586,3 +586,12 @@ Changes per version are listed in [CHANGELOG.md](CHANGELOG.md).
 ## License
 
 MIT
+
+---
+
+<div align="center">
+
+<img src="docs/brand/me-logo.png" width="40" alt="ME"><br>
+<sub>Made by <b>Mike Ehrenberg</b> · <a href="https://github.com/mikehr03">github.com/mikehr03</a> · <a href="LICENSE">MIT License</a></sub>
+
+</div>
