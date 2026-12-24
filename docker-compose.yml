@@ -14,7 +14,7 @@ services:
       # - WAKE_API_TOKEN=change-me
       # - HASS_TOKEN=...            # Home Assistant token (optional)
       # - MQTT_PASSWORD=...         # MQTT password (optional)
-      # SSO through Authelia/Authentik (optional, see README):
+      # SSO through Authelia/Authentik (optional, see docs/login.md):
       # - DASHBOARD_AUTH_HEADER=Remote-User
       # - DASHBOARD_TRUSTED_PROXIES=192.168.1.2
       # - PUID=1000   # owner of config.yaml / data on the host (default 10001)
