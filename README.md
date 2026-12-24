@@ -128,12 +128,22 @@ docker run -d --name wake-on-demand --network host --restart unless-stopped \
   ghcr.io/mikehr03/wake-on-demand:1
 ```
 
-Image tags: `1` (latest 1.x, recommended), `1.4`, `1.4.0`, `latest`.
+Image tags: `1` (latest 1.x, recommended), `1.6`, `1.6.0`, `latest`.
 
 `--network host` is required so the broadcast reaches your LAN. The forward-auth API listens
 on port `8080`, the dashboard on port `8081`.
 
 To build it yourself instead: `git clone` this repo and use `build: .` in the compose file.
+
+### Upgrading from 1.5 to 1.6
+
+Drop-in update: no new dependencies, no database changes, and nothing changes until you use
+the new options (quarantine, sleep prediction, wake on a DNS lookup, family page, disk check,
+config backup …, see "New in 1.6"). Update the Home Assistant integration in HACS as well: it
+brings the Lovelace card with its visual editor and the sensor "Predicted use". After the
+update reload the browser once (or clear the cache of the installed app) so the dashboard
+loads the new version. Then run **Settings → Self-check**; it now also tests the DNS query
+log, the Git backup token, smartctl on awake servers and the ntfy buttons.
 
 ### Upgrading from 1.4 to 1.5
 
@@ -458,7 +468,7 @@ All new options are off unless configured.
   wach", "Ist Big wach?" (German and English) for Home Assistant Assist, using the MQTT
   entities.
 
-### Since 1.5 (next release)
+### New in 1.6
 
 All new options are off unless configured. Examples for each are in `config.example.yaml`.
 
