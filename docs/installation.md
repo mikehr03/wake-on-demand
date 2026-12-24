@@ -51,8 +51,14 @@ What changed in each version is in the [changelog](../CHANGELOG.md).
 
 ### From 1.5 to 1.6
 
-Nothing to do besides pulling the image. If you use the HACS integration, update it in HACS as well
-and restart Home Assistant; it brings the Lovelace card and the new sensors.
+No new dependencies, no database changes. Besides pulling the image:
+
+- If you use the HACS integration, update it in HACS as well and restart Home Assistant. It brings the
+  Lovelace card and the sensors "Predicted use" and "Disk problem".
+- Reload the browser once (or clear the cache of the installed app), so the dashboard loads the new
+  version.
+- Run **Settings → Self-check**. It now also tests the DNS query log, the Git backup token, `smartctl`
+  on awake servers and the ntfy buttons.
 
 ### From 1.4 to 1.5
 
