@@ -221,7 +221,8 @@ def test_diagnose(tmp_path, fake, monkeypatch):
     monkeypatch.setenv("WAKE_VERSION", "1.4.0")
     app = ha_app(tmp_path, fake, {"ups": {"entity_id": "sensor.ups"}},
                  power_sensor="sensor.big_power", sleep={**SSH_SLEEP, "key": str(tmp_path / "missing")})
-    Fake.routes = {"/api/states": [{"entity_id": "sensor.big_power", "state": "3"}]}
+    # no full /api/states: it can be many MB (big HA installs) – one request per entity instead
+    Fake.routes = {"/api/": {"message": "API running."}, "/api/states/sensor.big_power": {"state": "3"}}
     c = app.test_client()
     login(c)
     d = c.get("/api/diagnose").json

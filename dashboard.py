@@ -38,6 +38,7 @@ import history
 import notify
 import passkey
 import power
+import smart as smart_mod
 import tokens as tokens_mod
 import updates
 
@@ -119,6 +120,12 @@ def config_for_editing(raw: dict) -> dict:
             pc = {"entity_id": pc}
         server["power_cycle"] = {"entity_id": pc.get("entity_id", ""), "off_seconds": pc.get("off_seconds", 15),
                                  "max_per_day": pc.get("max_per_day", 1)}
+        sm = server.get("smart")
+        sm = {} if sm in (None, False) else ({} if sm is True else dict(sm))
+        devs = sm.get("devices") or []
+        server["smart"] = {"enabled": server.get("smart") not in (None, False, {}, ""),
+                           "devices": [d for d in re.split(r"[,\s]+", devs) if d] if isinstance(devs, str) else _as_list(devs),
+                           "sudo": bool(sm.get("sudo")), "min_hours": sm.get("min_hours", 12)}
         for key, svc in (server.get("services") or {}).items():
             svc.setdefault("hosts", [])
             by_service[str(key).lower()] = svc
@@ -186,6 +193,24 @@ def config_for_editing(raw: dict) -> dict:
                        "time": str(rep.get("time") or "08:00"), "weekday": str(rep.get("weekday") or "mon")}
     data["boot_warning"] = {"factor": (data.get("boot_warning") or {}).get("factor", 0)}
     fwd.setdefault("false_wake_requests", 3)
+    q = fwd.get("quarantine") if isinstance(fwd.get("quarantine"), dict) else {}
+    fwd["quarantine"] = {"after": q.get("after", 3) if q else 0, "days": q.get("days", 7), "hours": q.get("hours", 24)}
+    fwd["client_names"] = {str(k): str(v) for k, v in (fwd.get("client_names") or {}).items()} \
+        if isinstance(fwd.get("client_names"), dict) else {}
+    act = n.get("actions") if isinstance(n.get("actions"), dict) else {}
+    n["actions"] = {"url": act.get("url", ""), "token": MASK if act.get("token") else ""}
+    fam = data.get("family_page")
+    fam = {"enabled": True} if fam is True else (dict(fam) if isinstance(fam, dict) else {})
+
+    def _words(v: Any) -> list[str]:
+        return [x for x in re.split(r"[,\s]+", v) if x] if isinstance(v, str) else _as_list(v)
+    data["family_page"] = {"enabled": bool(fam) and bool(fam.get("enabled", True)), "servers": _words(fam.get("servers")),
+                           "allow_wake": bool(fam.get("allow_wake", True)), "networks": _words(fam.get("networks")),
+                           "trusted_proxies": _words(fam.get("trusted_proxies")), "title": fam.get("title", "")}
+    bk = data.get("config_backup") if isinstance(data.get("config_backup"), dict) else {}
+    data["config_backup"] = {"repo": bk.get("repo", ""), "token": MASK if bk.get("token") else "",
+                             "branch": bk.get("branch", "main"), "path": bk.get("path", "config.yaml"),
+                             "secrets": bool(bk.get("secrets"))}
     jobs_raw = data.pop("jobs", None)
     data["jobs_yaml"] = mask_token(yaml.safe_dump(jobs_raw, sort_keys=False, allow_unicode=True,
                                                   default_flow_style=False)) if jobs_raw else ""
@@ -195,10 +220,16 @@ def config_for_editing(raw: dict) -> dict:
 def _restore_secrets(data: dict, previous: dict) -> dict:
     """Masked secrets from the form are replaced with the values on disk."""
     data = copy.deepcopy(data)
-    for section, key in (("homeassistant", "token"), ("mqtt", "password"), ("primary", "token")):
+    for section, key in (("homeassistant", "token"), ("mqtt", "password"), ("primary", "token"),
+                         ("config_backup", "token")):
         sec = data.get(section)
         if isinstance(sec, dict) and sec.get(key) == MASK:
-            sec[key] = (previous.get(section) or {}).get(key, "")
+            old = (previous or {}).get(section)
+            sec[key] = old.get(key, "") if isinstance(old, dict) else ""
+    act = (data.get("notifications") or {}).get("actions") if isinstance(data.get("notifications"), dict) else None
+    if isinstance(act, dict) and act.get("token") == MASK:
+        old = ((previous or {}).get("notifications") or {}).get("actions") or {}
+        act["token"] = old.get("token", "") if isinstance(old, dict) else ""
     if "jobs_yaml" in data:
         text = str(data.pop("jobs_yaml") or "")
         old_text = yaml.safe_dump(previous.get("jobs"), sort_keys=False, allow_unicode=True) \
@@ -306,6 +337,20 @@ def _clean_server(s: dict) -> dict:
         if pc.get("max_per_day") not in (None, "") and int(float(pc["max_per_day"])) != 1:
             clean["max_per_day"] = int(float(pc["max_per_day"]))
         server["power_cycle"] = clean
+    sm = server.pop("smart", None)
+    if sm is True:
+        server["smart"] = True
+    elif isinstance(sm, dict) and sm.get("enabled", True) and (sm.get("enabled") or sm.get("devices")):
+        devs = sm.get("devices") or []
+        devs = [d for d in re.split(r"[,\s]+", devs) if d] if isinstance(devs, str) else _as_list(devs)
+        clean = {}
+        if devs:
+            clean["devices"] = devs
+        if sm.get("sudo"):
+            clean["sudo"] = True
+        if sm.get("min_hours") not in (None, "") and float(sm["min_hours"]) != 12:
+            clean["min_hours"] = float(sm["min_hours"])
+        server["smart"] = clean or True
     return server
 
 
@@ -341,6 +386,17 @@ def _clean_for_file(data: dict) -> dict:
         out["forward_auth"]["false_wake_requests"] = int(float(fwd["false_wake_requests"]))
     if int(float(fwd.get("wake_limit_per_day") or 0)) > 0:
         out["forward_auth"]["wake_limit_per_day"] = int(float(fwd["wake_limit_per_day"]))
+    q = fwd.get("quarantine") if isinstance(fwd.get("quarantine"), dict) else {}
+    if q and int(float(q.get("after") or 0)) > 0:
+        clean_q = {"after": int(float(q["after"]))}
+        for k, default in (("days", 7), ("hours", 24)):
+            if q.get(k) not in (None, "") and float(q[k]) != default:
+                clean_q[k] = float(q[k])
+        out["forward_auth"]["quarantine"] = clean_q
+    names = {str(k).strip(): str(v).strip() for k, v in (fwd.get("client_names") or {}).items()
+             if str(k).strip() and str(v).strip()} if isinstance(fwd.get("client_names"), dict) else {}
+    if names:
+        out["forward_auth"]["client_names"] = names
     for k in ("waiting_page_title", "waiting_page_text", "waiting_page_logo"):
         if str(fwd.get(k) or "").strip():
             out["forward_auth"][k] = str(fwd[k]).strip()
@@ -370,6 +426,32 @@ def _clean_for_file(data: dict) -> dict:
             "language": n.get("language") or "en",
             "targets": targets,
         }
+        act = n.get("actions") if isinstance(n.get("actions"), dict) else {}
+        if str(act.get("url") or "").strip():
+            out["notifications"]["actions"] = {"url": str(act["url"]).strip(), "token": str(act.get("token") or "")}
+    fam = data.get("family_page") if isinstance(data.get("family_page"), dict) else {}
+    if fam.get("enabled"):
+        clean_f: dict[str, Any] = {"enabled": True}
+        for k in ("servers", "networks", "trusted_proxies"):
+            v = fam.get(k)
+            v = [x for x in re.split(r"[,\s]+", v) if x] if isinstance(v, str) else _as_list(v)
+            if v:
+                clean_f[k] = v
+        if fam.get("allow_wake") is False:
+            clean_f["allow_wake"] = False
+        if str(fam.get("title") or "").strip():
+            clean_f["title"] = str(fam["title"]).strip()
+        out["family_page"] = clean_f
+    bk = data.get("config_backup") if isinstance(data.get("config_backup"), dict) else {}
+    if str(bk.get("repo") or "").strip():
+        clean_b = {"repo": str(bk["repo"]).strip(), "token": str(bk.get("token") or "")}
+        if str(bk.get("branch") or "main").strip() != "main":
+            clean_b["branch"] = str(bk["branch"]).strip()
+        if str(bk.get("path") or "config.yaml").strip() != "config.yaml":
+            clean_b["path"] = str(bk["path"]).strip()
+        if bk.get("secrets"):
+            clean_b["secrets"] = True
+        out["config_backup"] = clean_b
     ha = data.get("homeassistant") or {}
     if str(ha.get("url") or "").strip():
         out["homeassistant"] = {"url": str(ha["url"]).strip(), "token": str(ha.get("token") or "")}
@@ -585,7 +667,8 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                   "export_events", "export_daily", "report_now", "set_switch", "diagnose", "test_sleep",
                   "backup", "restore", "list_tokens", "create_token", "delete_token", "list_passkeys",
                   "passkey_register_options", "passkey_register", "delete_passkey", "add_note", "delete_note",
-                  "apply_suggestion", "dismiss_suggestion", "check_update", "get_ledger", "dismiss_false_wake"}
+                  "apply_suggestion", "dismiss_suggestion", "check_update", "get_ledger", "dismiss_false_wake",
+                  "backup_config_now", "list_quarantine", "release_quarantine", "check_disks"}
     streams = {"n": 0}
     streams_lock = threading.Lock()
     MAX_STREAMS = 8
@@ -748,6 +831,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 "depends_on": [cfg.servers[d].name for d in server.depends_on],
                 "needed_by": [cfg.servers[d].name for d in cfg.dependents_of(skey)],
                 "power_cycle": server.power_cycle.entity_id if server.power_cycle else "",
+                "disks": smart_mod.summary(state.smart_result(skey)) if server.smart else None,
                 **info,
             })
         mq = auto.mqtt
@@ -767,6 +851,9 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                        primary=state.peer.info(cfg.primary),
                        suggestions=suggestions() if role() == "admin" else [],
                        false_wakes=false_wakes() if role() == "admin" else [],
+                       quarantine=state.quarantined() if role() == "admin" else [],
+                       client_names=cfg.client_names if role() == "admin" else {},
+                       family_page=bool(cfg.family_page),
                        jobs=jobs_for_user(),
                        mqtt={"enabled": bool(cfg.mqtt and cfg.mqtt.enabled),
                              "connected": bool(mq and mq.connected)})
@@ -959,6 +1046,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         write_config(state.config_path, data, previous)
         _version_after(detail)
         state.apply(cfg)
+        _backup(detail)
         events.record_config(detail)
         audit("config", "", detail)
         LOG.info("Config updated from dashboard (%s): %d server(s), %d service(s)",
@@ -974,7 +1062,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             return err(500, str(e))
         return jsonify(ok=True, config=data, writable=_config_writable(),
                        path=str(state.config_path), defaults=core.SERVER_DEFAULTS,
-                       api_token_set=bool(state.cfg.api_token))
+                       api_token_set=bool(state.cfg.api_token), backup=state.backup_status())
 
     @bp.put("/api/config")
     def put_config():
@@ -1019,6 +1107,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             fh.write(text if text.endswith("\n") else text + "\n")
         _version_after("yaml")
         state.apply(cfg)
+        _backup("yaml")
         events.record_config("yaml")
         audit("config", "", "yaml")
         LOG.info("Config updated from dashboard (YAML editor)")
@@ -1040,6 +1129,20 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         text = _current_text()
         if text:
             events.save_config_version(text, detail)
+
+    def _backup(detail: str) -> None:
+        """Commit the saved config to the Git repository of config_backup (in the background)."""
+        state.backup_config(_current_text(), detail, mask_token)
+
+    @bp.post("/api/config/backup")
+    def backup_config_now():
+        if not state.cfg.config_backup:
+            return err(400, "Set up the config backup first (repository and token)")
+        entry = state.backup_config(_current_text(), "backup from the dashboard", mask_token, wait=True)
+        if not entry or not entry.get("ok"):
+            return err(502, (entry or {}).get("error") or "Backup failed")
+        audit("config_backup", "", entry.get("result", ""))
+        return jsonify(**entry)
 
     @bp.get("/api/config/versions")
     def config_versions():
@@ -1077,6 +1180,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             fh.write(text)
         _version_after(f"restored version {vid}")
         state.apply(cfg)
+        _backup(f"restored version {vid}")
         events.record_config(f"restored version {vid}")
         audit("config", "", f"restored version {vid}")
         LOG.info("Config restored to version %d from the dashboard", vid)
@@ -1283,14 +1387,24 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
             entities[ent] = "presence"
         if cfg.homeassistant.enabled:
             try:
-                known = {st.get("entity_id"): st.get("state") for st in power.ha_get(cfg.homeassistant, "/api/states")
-                         if isinstance(st, dict)}
+                # Only /api/ and one state per entity: the full /api/states list can be many MB.
+                power.ha_get(cfg.homeassistant, "/api/")
                 add("Home Assistant", "Connection", "ok", cfg.homeassistant.url)
-                for ent, what in sorted(entities.items()):
-                    if ent in known:
-                        add("Home Assistant", ent, "ok", f"{what} · {known[ent]}")
+
+                def one(ent: str) -> tuple[str, str | None, str]:
+                    try:
+                        st = power.ha_state(cfg.homeassistant, ent)
+                        return ent, str(st.get("state")) if st else None, ""
+                    except urllib.error.HTTPError as e:
+                        return ent, None, "" if e.code == 404 else f"HTTP {e.code}"
+                    except (OSError, ValueError) as e:
+                        return ent, None, f"not readable: {getattr(e, 'reason', e)}"
+                for ent, value, problem in pool.map(one, sorted(entities)):
+                    what = entities[ent]
+                    if value is not None:
+                        add("Home Assistant", ent, "ok", f"{what} · {value}")
                     else:
-                        add("Home Assistant", ent, "error", f"{what} · entity not found")
+                        add("Home Assistant", ent, "error", f"{what} · {problem or 'entity not found'}")
             except urllib.error.HTTPError as e:
                 add("Home Assistant", "Connection", "error",
                     "token rejected (401)" if e.code == 401 else f"HTTP {e.code}")
@@ -1448,6 +1562,7 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
                 fh.write(text)
             _version_after("restored backup")
             state.apply(cfg)
+            _backup("restored backup")
             events.record_config("restored backup")
             restored.append("config")
         audit("restore", "", ", ".join(restored))
@@ -1669,7 +1784,38 @@ def register_dashboard(app: Flask, *, password: str | None) -> None:
         names = {k: s.name for k, s in state.cfg.servers.items()}
         weeks = [{**w, "name": names.get(w["server"], w["server"])} for w in events.ledger_weeks(max(1, days // 7))]
         return jsonify(ok=True, wakes=rows, weeks=weeks, false_wakes=false_wakes(),
-                       threshold=state.cfg.false_wake_requests, currency=state.cfg.currency)
+                       threshold=state.cfg.false_wake_requests, currency=state.cfg.currency,
+                       clients=events.ledger_clients(days), client_names=state.cfg.client_names,
+                       quarantine=state.quarantined())
+
+    @bp.get("/api/quarantine")
+    def list_quarantine():
+        q = state.cfg.quarantine
+        return jsonify(ok=True, clients=state.quarantined(),
+                       config={"after": q.after, "days": q.days, "hours": q.hours} if q else None)
+
+    @bp.post("/api/quarantine/release")
+    def release_quarantine():
+        body = request.get_json(silent=True) or {}
+        client, ua = str(body.get("client") or ""), str(body.get("user_agent") or "")
+        if not client:
+            return err(400, "Which client?")
+        state.release_quarantine(client, ua)
+        audit("quarantine_release", "", f"{client} {history.ua_family(ua)}".strip())
+        return jsonify(ok=True)
+
+    @bp.post("/api/server/<key>/disks")
+    def check_disks(key: str):
+        server, error = _server_or_404(key)
+        if error:
+            return error
+        if not server.smart:
+            return err(400, "No disk check configured for this server (smart)")
+        result = state.maybe_check_disks(server.key, force=True, wait=True)
+        if result is None:
+            return err(409, "A disk check is already running")
+        audit("disk_check", server.key, "ok" if result.get("ok") else "; ".join(result.get("warnings") or [])[:200])
+        return jsonify(ok=True, result=result)
 
     @bp.post("/api/false-wakes/dismiss")
     def dismiss_false_wake():

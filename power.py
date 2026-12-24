@@ -289,7 +289,7 @@ def ha_get(ha: HAConfig, path: str, timeout: float = 8) -> Any:
         raise PowerError("Home Assistant is not configured (homeassistant.url and token)")
     req = urllib.request.Request(f"{ha.url}{path}", headers={"Authorization": f"Bearer {ha.token}"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - user-configured URL
-        return json.loads(resp.read(2_000_000) or b"null")
+        return json.loads(resp.read(16_000_000) or b"null")
 
 
 def ha_state(ha: HAConfig, entity_id: str) -> dict:

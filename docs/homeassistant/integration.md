@@ -38,6 +38,7 @@ One device per server (linked to one device for the instance):
 | `sensor.<server>_energy_of_the_last_wake` | Wh from the wake until it slept again, attribute `cost`. Only with a power sensor. |
 | `sensor.<server>_<job>` | Status of each job (`never`, `running`, `ok`, `error`, `cancelled`) with step, current step, message and next run as attributes. |
 | `button.<server>_<job>_run_now` / `_cancel` | Start or cancel the job. |
+| `binary_sensor.<server>_disk_problem` | Only with `smart` on the server: the last SMART check found a problem. Attributes `checked`, `disks`, `warnings`, `max_temperature`. |
 | `binary_sensor.wake_on_demand_on_battery`, `_someone_home` | Only with UPS or presence configured. |
 
 Diagnostic sensors: last and typical boot time, idle time, quiet hours.

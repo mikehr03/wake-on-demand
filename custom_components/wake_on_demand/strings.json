@@ -54,6 +54,9 @@
       },
       "someone_home": {
         "name": "Someone home"
+      },
+      "disk_problem": {
+        "name": "Disk problem"
       }
     },
     "button": {

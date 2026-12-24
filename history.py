@@ -353,6 +353,28 @@ class EventStore:
                 (since, limit)).fetchall()
         return [{"client": r[0], "user_agent": r[1], "app": ua_family(r[1] or ""), "count": r[2]} for r in rows]
 
+    # -- quarantine: clients with many false wakes ------------------------------------- #
+    def false_wakes_of(self, client: str, user_agent: str, since: float) -> tuple[int, float | None]:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT COUNT(*), MAX(ts) FROM events WHERE kind = 'wake' AND verdict = 'false' AND ts >= ? "
+                "AND client = ? AND user_agent = ?", (since, _clip(client), _clip(user_agent))).fetchone()
+        return int(row[0] or 0), row[1]
+
+    def false_wake_groups(self, min_count: int, since: float) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT client, user_agent, server, COUNT(*) c, MAX(ts) FROM events WHERE kind = 'wake' "
+                "AND verdict = 'false' AND ts >= ? GROUP BY client, user_agent HAVING c >= ? ORDER BY MAX(ts) DESC "
+                "LIMIT 50", (since, max(1, min_count))).fetchall()
+        return [{"client": r[0] or "", "user_agent": r[1] or "", "app": ua_family(r[1] or ""), "server": r[2] or "",
+                 "count": r[3], "last": r[4]} for r in rows]
+
+    def wake_event(self, event_id: int) -> dict | None:
+        with self._lock:
+            row = self._db.execute(f"SELECT {', '.join(COLUMNS)} FROM events WHERE id = ?", (event_id,)).fetchone()
+        return dict(zip(COLUMNS, row)) if row else None
+
     def record_job(self, server: str, job: str, status: str, detail: str) -> None:
         self._insert(kind="job", status=status, server=server, service=job, source="job", reason=_clip(detail))
 
@@ -730,6 +752,33 @@ class EventStore:
             result.append(e)
         return result
 
+    def ledger_clients(self, days: int = 30, now: float | None = None, limit: int = 20) -> list[dict]:
+        """What each client (IP + app) cost: wakes, false wakes, energy and money of the sessions it started."""
+        rows = self.ledger(days, now, limit=100000)
+        out: dict[tuple, dict] = {}
+        for r in rows:
+            if r["source"] != "request":
+                continue
+            e = out.setdefault((r["client"] or "", r["app"] or ""), {
+                "client": r["client"] or "", "app": r["app"] or "", "user_agent": r["user_agent"] or "",
+                "servers": set(), "wakes": 0, "false": 0, "wh": 0.0, "cost": 0.0, "measured": 0, "awake_h": 0.0})
+            e["wakes"] += 1
+            e["servers"].add(r["server"])
+            e["awake_h"] += (r["awake_s"] or 0) / 3600
+            if r["verdict"] == "false":
+                e["false"] += 1
+            if r["wh"] is not None:
+                e["measured"] += 1
+                e["wh"] += r["wh"]
+                e["cost"] += r["cost"] or 0
+        result = []
+        for e in out.values():
+            e["servers"] = sorted(e["servers"])
+            e["wh"], e["cost"], e["awake_h"] = round(e["wh"], 1), round(e["cost"], 3), round(e["awake_h"], 1)
+            result.append(e)
+        result.sort(key=lambda x: (x["cost"], x["wh"], x["wakes"]), reverse=True)
+        return result[:limit]
+
     # -- export ------------------------------------------------------------------------- #
     def export_events(self, days: int = 90) -> list[tuple]:
         since = time.time() - days * 86400
@@ -950,7 +999,13 @@ class EventStore:
             rejected = q("SELECT COUNT(*) FROM events WHERE kind = 'rejected'").fetchone()[0]
             sleeps = {(r[0] or "", r[1] or ""): r[2] for r in q(
                 "SELECT server, status, COUNT(*) FROM events WHERE kind = 'sleep' GROUP BY server, status").fetchall()}
-        return {"wakes": wakes, "suppressed": suppressed, "rejected": rejected, "sleeps": sleeps}
+            ledger = {r[0] or "": {"wh": r[1] or 0.0, "cost": r[2] or 0.0, "false": r[3] or 0} for r in q(
+                "SELECT server, SUM(wh), SUM(cost), SUM(CASE WHEN verdict = 'false' THEN 1 ELSE 0 END) "
+                "FROM events WHERE kind = 'wake' GROUP BY server").fetchall()}
+            jobs = {(r[0] or "", r[1] or ""): r[2] for r in q(
+                "SELECT service, status, COUNT(*) FROM events WHERE kind = 'job' GROUP BY service, status").fetchall()}
+        return {"wakes": wakes, "suppressed": suppressed, "rejected": rejected, "sleeps": sleeps,
+                "ledger": ledger, "jobs": jobs}
 
 
 _UA_APPS = (

@@ -9,6 +9,12 @@
       },
       "in_quiet_hours": {
         "default": "mdi:weather-night"
+      },
+      "disk_problem": {
+        "default": "mdi:harddisk",
+        "state": {
+          "on": "mdi:harddisk-remove"
+        }
       }
     },
     "button": {

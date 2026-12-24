@@ -62,7 +62,17 @@
       },
       "typical_boot_seconds": 38,
       "waking": false,
-      "watts": 32.5
+      "watts": 32.5,
+      "disks": {
+        "ok": false,
+        "checked": 1766200000,
+        "disks": 2,
+        "warnings": [
+          "/dev/sda: pending sectors 0 → 8"
+        ],
+        "error": "",
+        "max_temperature": 41
+      }
     },
     "nas": {
       "awake": false,

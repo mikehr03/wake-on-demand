@@ -1,4 +1,4 @@
-"""Binary sensors: awake, waking, quiet hours; on battery and someone home for the instance."""
+"""Binary sensors: awake, waking, quiet hours, disk problem; on battery and someone home for the instance."""
 
 from __future__ import annotations
 
@@ -26,7 +26,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: WodConfigEntry,
         for key in coordinator.data["servers"] for field, (dc, cat) in SERVER.items()]
     entities += [HubBinary(coordinator, field, dc) for field, dc in HUB.items()
                  if coordinator.data.get(field) is not None]
+    entities += [DiskProblem(coordinator, key) for key, srv in coordinator.data["servers"].items()
+                 if srv.get("disks") is not None]
     add(entities)
+
+
+class DiskProblem(WodServerEntity, BinarySensorEntity):
+    """On when the last SMART check after a wake found a problem."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, key) -> None:
+        super().__init__(coordinator, key, "disk_problem")
+
+    @property
+    def is_on(self) -> bool | None:
+        disks = self.server.get("disks") or {}
+        if not disks.get("checked"):
+            return None
+        return bool(disks.get("warnings")) or (bool(disks.get("error")) and not disks.get("disks"))
+
+    @property
+    def extra_state_attributes(self):
+        disks = self.server.get("disks") or {}
+        return {k: disks.get(k) for k in ("checked", "disks", "warnings", "error", "max_temperature")}
 
 
 class ServerBinary(WodServerEntity, BinarySensorEntity):

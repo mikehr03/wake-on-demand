@@ -81,6 +81,12 @@ def _iso(ts: float | None) -> str | None:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
 
 
+def _disk_problem(result: dict | None) -> bool | None:
+    if not result:
+        return None
+    return bool(result.get("warnings")) or (bool(result.get("error")) and not result.get("disks"))
+
+
 def server_state(auto: "Automation", key: str) -> dict:
     """Everything Home Assistant shows for one server."""
     state = auto.state
@@ -122,6 +128,8 @@ def server_state(auto: "Automation", key: str) -> dict:
         "last_wake_wh": last.get("wh"),
         "last_wake_cost": last.get("cost"),
         "last_wake_verdict": last.get("verdict") or None,
+        "disk_problem": _disk_problem(state.smart_result(key)) if server.smart else None,
+        "disk_warnings": "; ".join((state.smart_result(key) or {}).get("warnings") or []) if server.smart else None,
         "last_boot_seconds": w.last_boot_seconds if w.last_boot_seconds is not None else last.get("wait_seconds"),
         "wakes_24h": stats.get("wakes_24h") or 0,
         "wakes_7d": stats.get("wakes_7d") or 0,
@@ -440,6 +448,13 @@ class MQTTBridge:
                 add("sensor", key, "sleep_in_minutes", {**common, "name": "Auto-sleep in",
                                                         "value_template": v("sleep_in_minutes"),
                                                         "device_class": "duration", "unit_of_measurement": "min"})
+            if server.smart:
+                add("binary_sensor", key, "disk_problem", {**common, "name": "Disk problem",
+                                                           "value_template": b("disk_problem"),
+                                                           "json_attributes_topic": st,
+                                                           "json_attributes_template":
+                                                               "{{ {'warnings': value_json.disk_warnings} | tojson }}",
+                                                           "device_class": "problem", "entity_category": "diagnostic"})
             if server.awake_warning_hours:
                 add("binary_sensor", key, "awake_too_long", {**common, "name": "Not sleeping",
                                                              "value_template": b("awake_too_long"),

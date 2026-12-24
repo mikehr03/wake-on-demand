@@ -62,6 +62,8 @@ class Automation:
         self._last_maint = 0.0
         # PR5
         self.price: float | None = None            # current dynamic price per kWh
+        self.forecast_slots: list = []             # (start, end, price) from the price sensor's attributes
+        state.jobs.forecast = lambda: self.forecast_slots
         self._battery_since: float | None = None
         self._ups_slept = False
 
@@ -266,6 +268,7 @@ class Automation:
     def _read_price(self, cfg: Any) -> None:
         if not cfg.price_sensor:
             self.price = None
+            self.forecast_slots = []
             return
         try:
             st = power.ha_state(cfg.homeassistant, cfg.price_sensor)
@@ -274,9 +277,14 @@ class Automation:
             LOG.debug("Price sensor %s: %s", cfg.price_sensor, err)
             return
         unit = str((st.get("attributes") or {}).get("unit_of_measurement") or "").lower()
-        if unit.startswith(("ct", "cent", "c/")):
-            value /= 100            # ct/kWh -> €/kWh
-        self.price = value
+        scale = 0.01 if unit.startswith(("ct", "cent", "c/")) else 1.0   # ct/kWh -> €/kWh
+        self.price = value * scale
+        import prices
+        try:
+            self.forecast_slots = [(a, b, p * scale) for a, b, p in prices.forecast(st)]
+        except Exception as err:  # noqa: BLE001 - a strange attribute must not stop the loop
+            LOG.debug("Price forecast of %s: %s", cfg.price_sensor, err)
+            self.forecast_slots = []
 
     # -- UPS: on battery -> sleep the servers, no wakes ------------------------------ #
     def _ups(self, cfg: Any, now: float, up: dict[str, bool]) -> None:
@@ -466,7 +474,8 @@ class Automation:
             hint = "Nothing puts it to sleep automatically."
         LOG.warning("%s has been awake for %.1f h", server.name, awake_h)
         state.events.record_warning(key, f"awake {awake_h} h")
-        state.notifier.notify("awake_long", server=server.name, hours=awake_h, hint=hint)
+        state.notifier.notify("awake_long", server=server.name, hours=awake_h, hint=hint, server_key=server.key,
+                              can_sleep=bool(server.sleep))
         state._emit("awake_long", key, hours=awake_h)
 
     def idle_for(self, key: str, now: float | None = None) -> float:

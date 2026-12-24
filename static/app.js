@@ -591,6 +591,76 @@ const DE = {
   "A fixed list of steps for one server, e.g. the night import: wake, check the mount, let SABnzbd post-process, wait until SABnzbd, Sonarr and Radarr are idle, sleep. Run from the overview, Home Assistant, the API or on a schedule. While a job runs, auto-sleep leaves the server alone.": "Eine feste Folge von Schritten für einen Server, z. B. der Nacht-Import: wecken, Mount prüfen, SABnzbd nachbearbeiten lassen, warten bis SABnzbd, Sonarr und Radarr fertig sind, schlafen legen. Start über die Übersicht, Home Assistant, die API oder nach Zeitplan. Solange ein Job läuft, legt Auto-Schlaf den Server nicht schlafen.",
   "Steps: wake, sleep, command (SSH, exit 0 = ok), http, sabnzbd (resume_pp, pause_pp, resume, pause), homeassistant, wait, wait_idle. A step with optional: true may fail without stopping the job.": "Schritte: wake, sleep, command (SSH, Exit 0 = ok), http, sabnzbd (resume_pp, pause_pp, resume, pause), homeassistant, wait, wait_idle. Ein Schritt mit optional: true darf fehlschlagen, ohne den Job zu stoppen.",
   "YAML, as under jobs: in config.yaml. Keys shown as ******** stay as they are.": "YAML wie unter jobs: in der config.yaml. Als ******** angezeigte Schlüssel bleiben erhalten.",
+  "Quarantine after … false wakes": "Quarantäne nach … Fehlweckern",
+  "within (days)": "innerhalb von (Tagen)",
+  "blocked for (hours)": "gesperrt für (Stunden)",
+  "0 = off, e.g. 3": "0 = aus, z. B. 3",
+  "Quarantine: a client that keeps waking the server for nothing may not wake it for a while. It just gets the sleeping server, nothing breaks. The overview lists blocked clients with a button to release them.": "Quarantäne: Ein Client, der den Server immer wieder umsonst weckt, darf ihn eine Weile nicht mehr wecken. Er sieht einfach den schlafenden Server, kaputt geht nichts. Die Übersicht zeigt gesperrte Clients mit einem Knopf zum Freigeben.",
+  "Client names": "Gerätenamen",
+  "Names for the devices that wake the servers, used in the cost per device and the quarantine. One per line: IP = Name": "Namen für die Geräte, die die Server wecken – für die Kosten pro Gerät und die Quarantäne. Eins pro Zeile: IP = Name",
+  "Client quarantined": "Client in Quarantäne",
+  "Disk problem": "Problem mit einer Platte",
+  "Buttons in ntfy notifications": "Knöpfe in ntfy-Benachrichtigungen",
+  "Address of wake-on-demand for your phone": "Adresse von wake-on-demand fürs Handy",
+  "API token (permission \"control\")": "API-Token (Berechtigung „control“)",
+  "Optional. ntfy messages then get buttons: keep awake for 2 hours and sleep now (wake, up, not sleeping), cancel (job started) and run again (job failed). The phone calls the API port directly, so it must reach it (VPN, or the forward-auth port behind your proxy). The token is sent to your ntfy server with each message: use a private topic and a token that may only do this.": "Optional. ntfy-Nachrichten bekommen dann Knöpfe: 2 Stunden wach halten und jetzt schlafen (Wecken, wach, schläft nicht), abbrechen (Job gestartet) und nochmal starten (Job fehlgeschlagen). Das Handy ruft den API-Port direkt auf und muss ihn also erreichen (VPN oder der Forward-Auth-Port hinter deinem Proxy). Der Token geht mit jeder Nachricht an deinen ntfy-Server: Nimm ein privates Topic und einen Token, der nur das darf.",
+  "Cheapest hour: with cheapest, a job runs in the cheapest stretch of a time window, e.g. cheapest: {window: \"00:00-06:00\", hours: 2}. The prices come from the price sensor (Settings → Energy) – Nord Pool, EPEX Spot, Tibber or Energi Data Service publish the prices of today and tomorrow there. Without prices the job starts when the window begins.": "Günstigste Stunde: Mit cheapest läuft ein Job in der günstigsten Zeit eines Fensters, z. B. cheapest: {window: \"00:00-06:00\", hours: 2}. Die Preise kommen vom Preis-Sensor (Einstellungen → Energie) – Nord Pool, EPEX Spot, Tibber oder Energi Data Service liefern dort die Preise von heute und morgen. Ohne Preise startet der Job zu Beginn des Fensters.",
+  "Family page": "Familienseite",
+  "Show a simple status page at /family": "Einfache Statusseite unter /family anzeigen",
+  "For everyone at home: awake, starting or asleep, and a button to wake. No login, no history, no settings – it only opens from your own networks.": "Für alle zu Hause: wach, startet oder schläft, und ein Knopf zum Wecken. Kein Login, kein Verlauf, keine Einstellungen – sie öffnet sich nur aus deinen eigenen Netzen.",
+  "Title": "Titel",
+  "Media server": "Medienserver",
+  "Servers (empty = all)": "Server (leer = alle)",
+  "Networks (empty = private ones)": "Netze (leer = private)",
+  "Proxy in front of it": "Proxy davor",
+  "Show the \"Wake\" button": "Knopf „Wecken“ anzeigen",
+  "Open it at": "Aufrufen unter",
+  "Config backup to Git": "Config-Backup nach Git",
+  "Every saved change becomes a commit in a repository of yours (GitHub, Gitea or Forgejo), so you can see who changed what and go back. Tokens and passwords are committed as ******** unless you allow it.": "Jede gespeicherte Änderung wird ein Commit in einem Repository von dir (GitHub, Gitea oder Forgejo). So siehst du, wer was geändert hat, und kannst zurück. Tokens und Passwörter landen als ********, außer du erlaubst es.",
+  "Repository": "Repository",
+  "Token (may write to it)": "Token (darf hineinschreiben)",
+  "Branch": "Branch",
+  "File": "Datei",
+  "Commit tokens and passwords too (only for a private repository)": "Tokens und Passwörter mit committen (nur bei einem privaten Repository)",
+  "Back up now": "Jetzt sichern",
+  "Disk check (SMART)": "Plattencheck (SMART)",
+  "Check the disks after a wake": "Platten nach dem Wecken prüfen",
+  "Disks (empty = all)": "Platten (leer = alle)",
+  "At most every (hours)": "Höchstens alle (Stunden)",
+  "with sudo": "mit sudo",
+  "Reads the SMART data over the SSH login of the sleep settings (needs smartmontools on the server) and warns when a disk fails its self-assessment, gets new bad sectors, is worn out or too hot.": "Liest die SMART-Daten über den SSH-Login der Schlaf-Einstellungen (braucht smartmontools auf dem Server) und warnt, wenn eine Platte ihren Selbsttest nicht besteht, neue defekte Sektoren bekommt, verschlissen oder zu heiß ist.",
+  "Check disks now": "Platten jetzt prüfen",
+  "Cost per device": "Kosten pro Gerät",
+  "{who} may not wake {server} until {t}": "{who} darf {server} bis {t} nicht wecken",
+  "{n} false wakes – quarantine": "{n} Fehlwecker – Quarantäne",
+  "Release": "Freigeben",
+  "Quarantine released": "Quarantäne aufgehoben",
+  "Disks checked": "Platten geprüft",
+  "Config backed up": "Config gesichert",
+  "Released": "Freigegeben",
+  "Disks": "Platten",
+  "not checked yet": "noch nicht geprüft",
+  "checked {ago}": "geprüft {ago}",
+  "Problem": "Problem",
+  "check failed": "Prüfung fehlgeschlagen",
+  "max. {c} °C": "max. {c} °C",
+  "OK": "OK",
+  "{n} disks": "{n} Platten",
+  "{n} disks OK": "{n} Platten OK",
+  "next {t} – cheapest time ({p} {cur}/kWh)": "nächster Lauf {t} – günstigste Zeit ({p} {cur}/kWh)",
+  "next {t} – window start, no prices yet": "nächster Lauf {t} – Fensterbeginn, noch keine Preise",
+  "Device": "Gerät",
+  "quarantined": "in Quarantäne",
+  "No wakes by requests yet.": "Noch keine Weckvorgänge durch Anfragen.",
+  "Last backup {ago}: {r}": "Letztes Backup {ago}: {r}",
+  "unchanged": "unverändert",
+  "Last backup {ago} failed: {e}": "Letztes Backup {ago} fehlgeschlagen: {e}",
+  "Saving…": "Speichere…",
+  "Checking…": "Prüfe…",
+  "family": "Familienseite",
+  "Set up the config backup first (repository and token)": "Richte zuerst das Config-Backup ein (Repository und Token)",
+  "No disk check configured for this server (smart)": "Für diesen Server ist kein Plattencheck eingerichtet (smart)",
+  "A disk check is already running": "Ein Plattencheck läuft schon",
 };
 
 let lang = localStorage.getItem("wod-lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
@@ -872,8 +942,13 @@ async function loadOverview() {
     <div class="sugg-row"><span>${esc(t(x.type === "path" ? "Requests to this path wake the server, but nothing follows." : "This app wakes the server, but nothing follows."))}</span>
       <span class="row-wrap inline-actions"><button class="small" data-fw-ignore='${esc(JSON.stringify(x))}'>${t(x.type === "path" ? "Ignore path" : "Ignore UA")}</button>
       <button class="small ghost" data-fw-dismiss='${esc(JSON.stringify(x))}'>${t("Keep waking")}</button></span></div></div></div>`).join("");
+  const names = d.client_names || {};
+  const quar = (d.quarantine || []).map((x) => `<div class="notice suggest"><div>${esc(t("{who} may not wake {server} until {t}", {
+      who: [names[x.client] || x.client, x.app].filter(Boolean).join(" · "), server: serverName(x.server), t: fmtTime(x.until) }))}
+    <div class="sugg-row"><span class="muted small">${esc(t("{n} false wakes – quarantine", { n: x.count }))}</span>
+      <span class="row-wrap inline-actions"><button class="small ghost" data-q-release='${esc(JSON.stringify({ client: x.client, user_agent: x.user_agent }))}'>${t("Release")}</button></span></div></div></div>`).join("");
   $("#notices").innerHTML = notices.filter(Boolean).map((n) => `<div class="notice warn">${n}</div>`).join("") +
-    info.map((n) => `<div class="notice">${n}</div>`).join("") + sugg + fw +
+    info.map((n) => `<div class="notice">${n}</div>`).join("") + sugg + fw + quar +
     (d.presence && d.presence.home != null ? `<div class="notice ${d.presence.home ? "ok" : ""}">${d.presence.home
       ? `${t("Someone home")}: ${esc(d.presence.who.join(", "))}` : t("Nobody home")}</div>` : "") + price;
   bindIgnoreButtons($("#notices"));
@@ -891,6 +966,12 @@ async function loadOverview() {
     const x = JSON.parse(b.dataset.fwIgnore);
     b.disabled = true;
     try { await api("ignore", { method: "POST", body: { type: x.type, value: x.value } }); toast(t("Ignore rule added and applied")); }
+    catch (err) { toast(err.message); }
+    loadOverview();
+  }));
+  $$("[data-q-release]", $("#notices")).forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("quarantine/release", { method: "POST", body: JSON.parse(b.dataset.qRelease) }); toast(t("Released")); }
     catch (err) { toast(err.message); }
     loadOverview();
   }));
@@ -979,6 +1060,7 @@ function serverCard(s) {
   if (s.busy_reason) meta.push([t("Busy"), esc(s.busy_reason)]);
   if (s.depends_on.length) meta.push([t("Depends on"), esc(s.depends_on.join(", "))]);
   if (s.power_cycle) meta.push([t("Power cycle"), `<span class="mono">${esc(s.power_cycle)}</span>`]);
+  if (s.disks) meta.push([t("Disks"), diskText(s.disks)]);
   if (s.needed_by.length) meta.push([t("Needed by"), esc(s.needed_by.join(", "))]);
   if (s.cooldown_left > 0) meta.push([t("Cooldown"), t("{n}s left (no new packets)", { n: s.cooldown_left })]);
   if (s.waiting > 0) meta.push([t("Waiting"), t("{n} request(s) held", { n: s.waiting })]);
@@ -1000,6 +1082,15 @@ function serverCard(s) {
     <dl class="meta">${meta.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
     ${actions}
     <table class="table"><tbody>${rows}</tbody></table></div>`;
+}
+
+function diskText(dk) {
+  if (!dk.checked) return `<span class="muted">${t("not checked yet")}</span>`;
+  const when = `<span class="muted">${esc(t("checked {ago}", { ago: ago(dk.checked) }))}</span>`;
+  if ((dk.warnings || []).length) return `<span class="badge bad">${t("Problem")}</span> ${esc(dk.warnings.join("; "))}<br>${when}`;
+  if (dk.error && !dk.disks) return `<span class="badge bad">${t("check failed")}</span> ${esc(dk.error)}<br>${when}`;
+  const temp = dk.max_temperature != null ? ` · ${t("max. {c} °C", { c: dk.max_temperature })}` : "";
+  return `<span class="badge up">${t("OK")}</span> ${esc(t("{n} disks", { n: dk.disks }))}${esc(temp)} · ${when}`;
 }
 
 // "mon-fri 18:55" -> "Mo–Fr" in German, "Mon–Fri" in English (display only; the config keeps the English form).
@@ -1080,8 +1171,14 @@ function renderJobs(jobs) {
     const pct = Math.round(100 * Math.max(0, (last.step || 1) - 1) / Math.max(1, last.steps || 1));
     const progress = j.running ? `<div class="small">${esc(t("Step {i} of {n}: {what}", { i: last.step, n: last.steps, what: last.current || "" }))}</div>
       <div class="job-bar"><span style="width:${pct}%"></span></div>` : "";
+    const ch = j.cheapest;
+    const cur = (overviewMeta.energy || {}).currency || "";
+    const next = ch && j.next_run === ch.start
+      ? (ch.forecast ? t("next {t} – cheapest time ({p} {cur}/kWh)", { t: fmtTime(ch.start), p: ch.price != null ? fmtNum(ch.price, 3) : "–", cur })
+        : t("next {t} – window start, no prices yet", { t: fmtTime(ch.start) }))
+      : (j.next_run ? t("next {t}", { t: fmtClockShort(j.next_run) }) : "");
     const when = [last.started ? t("last run {ago}", { ago: ago(last.started) }) : "", last.message && !j.running ? last.message : "",
-      j.next_run ? t("next {t}", { t: fmtClockShort(j.next_run) }) : ""].filter(Boolean).map(esc).join(" · ");
+      next].filter(Boolean).map(esc).join(" · ");
     const log = (last.log || []).map((l) => `<div class="${l.ok ? "" : "bad-text"}">${fmtClockShort(l.ts)} ${esc(l.text)}</div>`).join("");
     const button = j.running ? `<button class="small ghost danger" data-job-cancel="${esc(j.key)}">${t("Cancel")}</button>`
       : `<button class="small" data-job-run="${esc(j.key)}" data-name="${esc(j.name)}">${t("Run now")}</button>`;
@@ -1117,6 +1214,16 @@ async function loadLedger() {
     <td>${fmtNum(w.awake_h, 1)} h</td><td>${w.measured ? fmtNum(w.wh / 1000, 2) + " kWh" : "–"}</td>
     <td>${w.measured && w.cost ? fmtNum(w.cost, 2) + " " + esc(cur) : "–"}</td><td>${w.wh_per_wake != null ? w.wh_per_wake + " Wh" : "–"}</td></tr>`).join("")}</tbody></table>`
     : `<p class="muted small">${t("No wakes yet.")}</p>`;
+  const names = d.client_names || {};
+  const qset = new Set((d.quarantine || []).map((x) => x.client + "|" + x.user_agent));
+  const cl = d.clients || [];
+  $("#ledgerClients").innerHTML = cl.length ? `<table class="table small"><thead><tr><th>${t("Device")}</th><th>${t("App")}</th><th>${t("Wakes")}</th>
+    <th>${t("False wakes")}</th><th>${t("Awake")}</th><th>${t("Energy")}</th><th>${t("Cost")}</th></tr></thead><tbody>${cl.map((c) => `<tr>
+    <td>${esc(names[c.client] || c.client || "–")}${names[c.client] ? ` <span class="muted mono">${esc(c.client)}</span>` : ""}${qset.has(c.client + "|" + c.user_agent) ? ` <span class="badge bad">${t("quarantined")}</span>` : ""}</td>
+    <td>${esc(c.app || "–")}</td><td>${c.wakes}</td><td>${c.false ? `<span class="badge bad">${c.false}</span>` : "0"}</td>
+    <td>${fmtNum(c.awake_h, 1)} h</td><td>${c.measured ? fmtNum(c.wh / 1000, 2) + " kWh" : "–"}</td>
+    <td>${c.measured && c.cost ? fmtNum(c.cost, 2) + " " + esc(cur) : "–"}</td></tr>`).join("")}</tbody></table>`
+    : `<p class="muted small">${t("No wakes by requests yet.")}</p>`;
   $("#ledgerWakes").innerHTML = `<table class="table small"><tbody>${d.wakes.slice(0, 30).map((w) => `<tr>
     <td>${fmtTime(w.ts)}</td><td>${esc(serverName(w.server))}</td><td>${esc(w.source === "request" ? (w.app || w.client || "") + " " + (w.path || "") : t(w.source))}</td>
     <td>${ledgerBits(w, cur)}</td></tr>`).join("")}</tbody></table>`;
@@ -1206,7 +1313,8 @@ const AUDIT_LABELS = { wake: "Wake now", sleep: "Sleep now", keep_awake: "Keep a
   auto_sleep: "Auto-sleep", wake_schedule: "Scheduled wake", quiet_hours: "Quiet hours",
   token_add: "Token added", token_revoke: "Token revoked", backup: "Backup downloaded", restore: "Backup restored",
   note: "Note", note_delete: "Note deleted", passkey_add: "Passkey added", passkey_delete: "Passkey deleted", hook: "Webhook",
-  job: "Job started", job_cancel: "Job cancelled" };
+  job: "Job started", job_cancel: "Job cancelled", quarantine_release: "Quarantine released", disk_check: "Disks checked",
+  config_backup: "Config backed up" };
 let serverNames = {};
 const serverName = (k) => serverNames[k] || k || "";
 
@@ -1489,8 +1597,23 @@ async function loadSettings() {
     : `<div class="notice warn">${t("The config file is read-only – mount it without <code>:ro</code> to save changes here.")}</div>`;
   $("#saveBtn").disabled = !d.writable;
   renderConfig(d.config);
+  renderBackupStatus(d.backup);
   loadTokens(); loadPasskeys();
 }
+
+function renderBackupStatus(b) {
+  const el = $("#bkStatus");
+  if (!b) { el.textContent = ""; return; }
+  el.innerHTML = b.ok ? `<span class="ok-text">${esc(t("Last backup {ago}: {r}", { ago: ago(b.ts), r: b.result === "unchanged" ? t("unchanged") : b.result }))}</span>`
+    : `<span class="error">${esc(t("Last backup {ago} failed: {e}", { ago: ago(b.ts), e: b.error }))}</span>`;
+}
+$("#bkNow").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  $("#bkStatus").textContent = t("Saving…");
+  try { const d = await api("config/backup", { method: "POST" }); renderBackupStatus(d); }
+  catch (err) { $("#bkStatus").innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+  e.target.disabled = false;
+});
 
 // ------------------------------------------------------- API tokens ----
 const SCOPE_HELP = { status: "read status", wake: "wake via /check", metrics: "Prometheus", control: "wake, sleep, switches (HA integration)",
@@ -1585,6 +1708,19 @@ function renderConfig(cfg) {
   $("#groupServers").value = Object.entries((cfg.dashboard || {}).group_servers || {}).map(([g, v]) => `${g}: ${v.join(", ")}`).join("\n");
   $("#updateCheck").checked = !!cfg.update_check;
   $("#falseWakeRequests").value = cfg.forward_auth.false_wake_requests ?? 3;
+  const q = cfg.forward_auth.quarantine || {};
+  $("#qAfter").value = q.after || ""; $("#qDays").value = q.after ? (q.days ?? 7) : ""; $("#qHours").value = q.after ? (q.hours ?? 24) : "";
+  $("#clientNames").value = Object.entries(cfg.forward_auth.client_names || {}).map(([ip, name]) => `${ip} = ${name}`).join("\n");
+  const act = (cfg.notifications || {}).actions || {};
+  $("#actUrl").value = act.url || ""; $("#actToken").value = act.token || "";
+  const fam = cfg.family_page || {};
+  $("#famEnabled").checked = !!fam.enabled; $("#famTitle").value = fam.title || "";
+  $("#famServers").value = (fam.servers || []).join(", "); $("#famNetworks").value = (fam.networks || []).join(", ");
+  $("#famProxies").value = (fam.trusted_proxies || []).join(", "); $("#famAllowWake").checked = fam.allow_wake !== false;
+  $("#famLink").innerHTML = fam.enabled ? `${esc(t("Open it at"))} <a href="family" target="_blank" rel="noopener">${esc(location.origin + location.pathname.replace(/[^/]*$/, ""))}family</a>` : "";
+  const bk = cfg.config_backup || {};
+  $("#bkRepo").value = bk.repo || ""; $("#bkToken").value = bk.token || ""; $("#bkBranch").value = bk.repo ? (bk.branch || "main") : "";
+  $("#bkPath").value = bk.repo ? (bk.path || "config.yaml") : ""; $("#bkSecrets").checked = !!bk.secrets;
   $("#jobsYaml").value = cfg.jobs_yaml || "";
   $("#wakeLimit").value = cfg.forward_auth.wake_limit_per_day || "";
   const gqe = cfg.forward_auth.quiet_hours_except || {};
@@ -1689,10 +1825,27 @@ function serverForm(key, s) {
   set("power_cycle.entity_id", pc.entity_id);
   set("power_cycle.off_seconds", pc.entity_id && Number(pc.off_seconds) !== 15 ? pc.off_seconds : "");
   set("power_cycle.max_per_day", pc.entity_id && Number(pc.max_per_day) !== 1 ? pc.max_per_day : "");
+  const sm = s.smart || {};
+  $('[data-f="smart.enabled"]', node).checked = !!sm.enabled;
+  $('[data-f="smart.sudo"]', node).checked = !!sm.sudo;
+  set("smart.devices", (sm.devices || []).join(", "));
+  set("smart.min_hours", sm.enabled && Number(sm.min_hours) !== 12 ? sm.min_hours : "");
+  $(".check-disks", node).addEventListener("click", async (e) => {
+    const out = $(".disk-result", node);
+    const k = $('[data-f="key"]', node).value.trim().toLowerCase();
+    e.target.disabled = true; out.textContent = t("Checking…");
+    try {
+      const d = await api(`server/${encodeURIComponent(k)}/disks`, { method: "POST" });
+      const r = d.result;
+      out.innerHTML = r.ok ? `<span class="ok-text">${esc(t("{n} disks OK", { n: r.disks.length }))}</span>`
+        : `<span class="error">${esc((r.warnings || []).join("; ") || r.error)}</span>`;
+    } catch (err) { out.innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+    e.target.disabled = false;
+  });
   const busyBody = $(".busy-table tbody", node);
   (s.busy_checks || []).forEach((c) => busyBody.appendChild(busyRow(c)));
   $(".add-busy", node).addEventListener("click", () => busyBody.appendChild(busyRow({ type: "jellyfin" })));
-  if (s.power_sensor || cal.entity_id || (s.backup_windows || []).length || (s.busy_checks || []).length || (s.wake_relay || {}).url || pc.entity_id)
+  if (s.power_sensor || cal.entity_id || (s.backup_windows || []).length || (s.busy_checks || []).length || (s.wake_relay || {}).url || pc.entity_id || sm.enabled)
     $("details.pr4", node).open = true;
   const syncPower = () => {
     const m = $('[data-f="sleep.method"]', node).value;
@@ -1799,6 +1952,10 @@ function serverOptions(node, s) {
     if (val("power_cycle.max_per_day")) s.power_cycle.max_per_day = Number(val("power_cycle.max_per_day"));
   }
   s.busy_checks = collectBusy(node);
+  if ($('[data-f="smart.enabled"]', node).checked) {
+    s.smart = { enabled: true, devices: val("smart.devices").split(/[\s,]+/).filter(Boolean), sudo: $('[data-f="smart.sudo"]', node).checked };
+    if (val("smart.min_hours") !== "") s.smart.min_hours = Number(val("smart.min_hours"));
+  }
   const method = val("sleep.method");
   if (method) {
     s.sleep = { method };
@@ -1862,6 +2019,20 @@ function collectExtras(cfg) {
   const fw = $("#falseWakeRequests").value.trim();
   cfg.forward_auth.false_wake_requests = fw === "" ? 3 : Number(fw);
   cfg.jobs_yaml = $("#jobsYaml").value;
+  const n2 = (id, d) => ($(id).value.trim() === "" ? d : Number($(id).value));
+  cfg.forward_auth.quarantine = { after: n2("#qAfter", 0), days: n2("#qDays", 7), hours: n2("#qHours", 24) };
+  const names = {};
+  $("#clientNames").value.split("\n").forEach((l) => {
+    const i = l.indexOf("=");
+    if (i > 0) names[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+  });
+  cfg.forward_auth.client_names = names;
+  cfg.notifications.actions = { url: $("#actUrl").value.trim(), token: $("#actToken").value.trim() };
+  const words = (id) => $(id).value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  cfg.family_page = { enabled: $("#famEnabled").checked, title: $("#famTitle").value.trim(), servers: words("#famServers").map((x) => x.toLowerCase()),
+    networks: words("#famNetworks"), trusted_proxies: words("#famProxies"), allow_wake: $("#famAllowWake").checked };
+  cfg.config_backup = { repo: $("#bkRepo").value.trim(), token: $("#bkToken").value.trim(), branch: $("#bkBranch").value.trim() || "main",
+    path: $("#bkPath").value.trim() || "config.yaml", secrets: $("#bkSecrets").checked };
   return cfg;
 }
 
