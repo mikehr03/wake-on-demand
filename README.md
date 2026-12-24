@@ -1,4 +1,6 @@
-# wake-on-demand
+<p align="center">
+  <img src="docs/brand/banner.png" alt="wake-on-demand by Mike Ehrenberg: Wake-on-LAN for your reverse proxy" width="100%">
+</p>
 
 [![CI](https://github.com/mikehr03/wake-on-demand/actions/workflows/ci.yml/badge.svg)](https://github.com/mikehr03/wake-on-demand/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mikehr03/wake-on-demand)](https://github.com/mikehr03/wake-on-demand/releases)
@@ -633,3 +635,12 @@ Changes per version are listed in [CHANGELOG.md](CHANGELOG.md).
 ## License
 
 MIT
+
+---
+
+<div align="center">
+
+<img src="docs/brand/me-logo.png" width="40" alt="ME"><br>
+<sub>Made by <b>Mike Ehrenberg</b> · <a href="https://github.com/mikehr03">github.com/mikehr03</a> · <a href="LICENSE">MIT License</a></sub>
+
+</div>
