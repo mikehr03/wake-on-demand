@@ -1,4 +1,6 @@
-# wake-on-demand
+<p align="center">
+  <img src="docs/brand/banner.png" alt="wake-on-demand by Mike Ehrenberg: Wake-on-LAN for your reverse proxy" width="100%">
+</p>
 
 [![CI](https://github.com/mikehr03/wake-on-demand/actions/workflows/ci.yml/badge.svg)](https://github.com/mikehr03/wake-on-demand/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mikehr03/wake-on-demand)](https://github.com/mikehr03/wake-on-demand/releases)
