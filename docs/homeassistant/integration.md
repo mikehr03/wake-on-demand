@@ -1,5 +1,7 @@
 # Home Assistant integration (HACS)
 
+[← Home Assistant](README.md)
+
 The integration talks to the wake-on-demand **API port** (default `8080`) and polls
 `GET /v1/state` every 15 seconds. It needs no MQTT broker. If you already use the MQTT
 discovery, pick one of the two, or you get every entity twice.
