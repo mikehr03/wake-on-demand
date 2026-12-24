@@ -2,6 +2,14 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
+## 1.6.1 – 2026-12-24
+
+Only the Home Assistant integration changes, the service is the same as 1.6.0.
+
+- **Clear about the Docker service**: the setup dialog says that the integration only connects to the service, which runs separately with Docker, and links the installation guide. The error for an unreachable address asks whether the container is running.
+- **Own page in the Marketplace**: `README.en.md` and `README.de.md` are shown in Home Assistant instead of the README, in versions that support translated READMEs. Other versions and languages show the README as before.
+- Ready for the HACS default store: category and connectivity in the manifest, no `strings.json`, and the HACS check runs without ignored checks.
+
 ## 1.6.0 – 2026-12-24
 
 Drop-in update for 1.5: no new dependencies, no changes to existing options.

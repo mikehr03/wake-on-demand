@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Wake on Demand",
-        "description": "Adresse des API-Ports (Standard 8080), z. B. http://192.168.1.10:8080. Für Buttons und Schalter braucht es ein Token mit den Rechten status und control.",
+        "description": "Diese Integration verbindet Home Assistant nur mit dem Dienst Wake on Demand. Der Dienst selbst ist nicht enthalten und muss separat per Docker laufen: [Installationsanleitung]({install_url}) (Englisch).\n\nTrage die Adresse des API-Ports ein (Standard 8080), z. B. http://192.168.1.10:8080. Für Buttons und Schalter braucht es ein Token mit den Rechten status und control.",
         "data": {
           "url": "URL",
           "token": "Token"
@@ -21,7 +21,7 @@
       }
     },
     "error": {
-      "cannot_connect": "Unter dieser Adresse ist kein Wake on Demand ab 1.5 erreichbar.",
+      "cannot_connect": "Unter dieser Adresse ist der Dienst Wake on Demand (ab 1.5) nicht erreichbar. Läuft der Docker-Container?",
       "invalid_auth": "Das Token wurde abgelehnt."
     },
     "abort": {

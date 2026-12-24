@@ -32,6 +32,7 @@ async def test_flow_creates_entry(hass, aioclient_mock, state):
     mock_state(aioclient_mock, state)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
+    assert result["description_placeholders"]["install_url"].endswith("docs/installation.md")
     result = await hass.config_entries.flow.async_configure(result["flow_id"],
                                                             {"url": "wod.local:8080/", "token": TOKEN})
     assert result["type"] is FlowResultType.CREATE_ENTRY

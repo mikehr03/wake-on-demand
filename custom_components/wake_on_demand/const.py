@@ -2,6 +2,9 @@
 
 DOMAIN = "wake_on_demand"
 
+# The service is not part of the integration, the setup dialog links here
+INSTALL_URL = "https://github.com/mikehr03/wake-on-demand/blob/main/docs/installation.md"
+
 CONF_URL = "url"
 CONF_TOKEN = "token"
 CONF_SCAN_INTERVAL = "scan_interval"
