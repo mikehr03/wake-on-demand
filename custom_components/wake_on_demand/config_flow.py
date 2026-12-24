@@ -13,7 +13,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import WodAuthError, WodClient, WodError, normalize_url
 from .const import (CONF_SCAN_INTERVAL, CONF_TOKEN, CONF_URL, DEFAULT_SCAN_INTERVAL, DOMAIN,
-                    MAX_SCAN_INTERVAL, MIN_SCAN_INTERVAL)
+                    INSTALL_URL, MAX_SCAN_INTERVAL, MIN_SCAN_INTERVAL)
 
 
 class WodConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -45,7 +45,8 @@ class WodConfigFlow(ConfigFlow, domain=DOMAIN):
             vol.Required(CONF_URL, default=(user_input or {}).get(CONF_URL, "http://")): str,
             vol.Optional(CONF_TOKEN, default=""): str,
         })
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="user", data_schema=schema, errors=errors,
+                                    description_placeholders={"install_url": INSTALL_URL})
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()

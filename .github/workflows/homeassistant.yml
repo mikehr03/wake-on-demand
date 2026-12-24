@@ -3,9 +3,10 @@ name: Home Assistant integration
 on:
   push:
     branches: [main]
-    paths: ["custom_components/**", "tests_ha/**", "hacs.json", ".github/workflows/homeassistant.yml"]
+    paths: ["custom_components/**", "tests_ha/**", "hacs.json", "README*.md", ".github/workflows/homeassistant.yml"]
   pull_request:
-    paths: ["custom_components/**", "tests_ha/**", "hacs.json", ".github/workflows/homeassistant.yml"]
+    paths: ["custom_components/**", "tests_ha/**", "hacs.json", "README*.md", ".github/workflows/homeassistant.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,4 +34,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          ignore: brands topics   # only needed for the HACS default store

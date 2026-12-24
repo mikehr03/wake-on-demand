@@ -33,14 +33,24 @@ def test_manifest_and_hacs_files():
     assert manifest["version"] in (ROOT / "CHANGELOG.md").read_text()
 
 
-def test_translations_match_strings():
-    strings = json.loads((INT / "strings.json").read_text())
+def test_translations_match():
+    """Custom integrations have no strings.json, translations/en.json is the source."""
+    assert not (INT / "strings.json").exists()
+    en, de = (json.loads((INT / "translations" / f"{lang}.json").read_text()) for lang in ("en", "de"))
+    assert keys(de) == keys(en)
+
+
+def test_home_assistant_readmes_name_the_docker_service():
+    """Home Assistant shows README.<language>.md instead of README.md; the GitHub page stays as it is."""
     for lang in ("en", "de"):
-        assert keys(json.loads((INT / "translations" / f"{lang}.json").read_text())) == keys(strings), lang
+        text = (ROOT / f"README.{lang}.md").read_text()
+        assert "Docker" in text and "docs/installation.md" in text, lang
+        for link in re.findall(r"\]\((?!https?:|#)([^)#]+)", text):
+            assert (ROOT / link).exists(), (lang, link)
 
 
 def test_every_entity_has_a_name():
-    entity = json.loads((INT / "strings.json").read_text())["entity"]
+    entity = json.loads((INT / "translations" / "en.json").read_text())["entity"]
     code = "\n".join(p.read_text() for p in INT.glob("*.py"))
     used = set(re.findall(r'\(key="(\w+)"', code))                           # sensor descriptions
     used |= set(re.findall(r'"(\w+)": \((?:Binary|None)', code))             # binary sensors
