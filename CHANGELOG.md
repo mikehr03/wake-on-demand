@@ -2,7 +2,7 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
-## 1.6.1 – unreleased
+## 1.6.1 – 2026-12-24
 
 Only the Home Assistant integration changes, the service is the same as 1.6.0.
 
