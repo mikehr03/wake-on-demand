@@ -9,7 +9,10 @@ menu (•••) next to it. Both choices are remembered per browser.
 
 ![Dashboard overview](screenshots/overview.png)
 
-## Tabs
+## Pages
+
+The navigation floats at the bottom of the screen. The overview starts with one line per server that
+says what it is doing right now.
 
 - **Overview** – every server and service (awake/asleep), last wake and how long the boot took,
   cooldown, "Wake now" buttons, and the requests that woke a server most often. Apps that poll in
@@ -49,6 +52,8 @@ Mount the file with `:ro` to make it read-only in the dashboard.
   `********` unless you set `secrets: true`.
 
 ## Install as an app
+
+![Overview, settings and family page on a phone](screenshots/phone.png)
 
 Open the dashboard on your phone and choose "Add to Home Screen". Browsers only offer this over
 HTTPS (or `localhost`), so put the dashboard behind your internal reverse proxy with a

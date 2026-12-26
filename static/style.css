@@ -149,6 +149,7 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .col-side, .col-main { display: contents; }
 .page .page-head { order: 0; } #notices { order: 1; } .block-servers { order: 2; } #jobs { order: 3; }
 .tiles { order: 4; } #peers { order: 5; } .block-triggers { order: 6; }
+.page .page-head { margin-bottom: 22px; }
 .block-servers, .tiles, #peers:not(:empty), .block-triggers { margin-bottom: 22px; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .tile, .stat { background: var(--card); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); padding: 14px; min-width: 0; }
@@ -189,6 +190,7 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .table td.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
 .server-card .table { border-top: 1px solid var(--border); }
 .server-card .table td { vertical-align: middle; }
+.server-card .table td.mono, .server-card .table button { white-space: nowrap; word-break: normal; }
 .server-card .table td:last-child { text-align: right; }
 .services-table input { padding: 5px 9px; min-width: 90px; }
 .toolbar { display: flex; gap: 10px; margin-bottom: 12px; align-items: center; }
@@ -318,6 +320,8 @@ details.pr4 > summary { font-weight: 600; cursor: pointer; }
   .grid4, .grid2 { grid-template-columns: 1fr; }
   .span2, .span3 { grid-column: auto; }
   .toolbar { flex-wrap: wrap; }
+  .server-card .table td { padding-right: 8px; } .server-card .table td:first-child { word-break: break-word; }
+  .server-form > .row-between { flex-wrap: wrap; }
   .table { font-size: 12.5px; }
   #history { min-width: 860px; } #triggers { min-width: 620px; }   /* scroll sideways instead of squeezing */
   .timeline-bar { flex-wrap: nowrap; } #timelineCard .row-between { flex-wrap: wrap; }

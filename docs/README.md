@@ -11,7 +11,7 @@ New here? Start with the [quick start](../README.md#-quick-start), then set up y
 | [Installation](installation.md) | Docker, systemd, image tags, file permissions, upgrading |
 | [Reverse proxy and network](reverse-proxy.md) | Forward-auth, DMZ and VLANs, two instances, relay |
 | [Configuration](configuration.md) | `config.yaml`, health checks, dependencies, environment variables |
-| [Dashboard](dashboard.md) | Tabs, app install, config history, backup, family page |
+| [Dashboard](dashboard.md) | Pages, language and theme, app install, config history, backup, family page |
 | [Login and security](login.md) | Password, passkeys, Authelia/Authentik, roles, what to expose |
 
 **Use**
