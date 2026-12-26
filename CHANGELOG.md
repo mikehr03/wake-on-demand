@@ -2,7 +2,9 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
-## Unreleased
+## 1.7.0 – 2026-12-26
+
+Drop-in update for 1.6: no new dependencies, no config changes. Only the look and the handling of the web pages change.
 
 ### New look
 
