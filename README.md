@@ -106,6 +106,11 @@ Running without Docker, image tags and upgrading: [Installation](docs/installati
 - Auto-sleep only sees traffic that goes through the proxy. For direct access (SMB, SSH) add a
   [busy check](docs/sleeping.md#busy-checks).
 
+## License
+
+**MIT**, see [LICENSE](LICENSE). Icons, Python packages and the base system in the container image keep their own
+licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ---
 
 ## 🇩🇪 Deutsch
