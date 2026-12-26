@@ -39,6 +39,10 @@ TEXTS = {
 }
 
 
+# The wake-on-demand icon, shown unless an own logo is set.
+MARK = '<svg class="mark" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="t" x1="0" y1=".2" x2="1" y2=".8"><stop stop-color="#22c5cf"/><stop offset="1" stop-color="#4ff0b8"/></linearGradient></defs><rect width="512" height="512" rx="134" fill="url(#t)"/><g transform="translate(256 270) scale(1.72)" fill="#0b1f1d"><path transform="rotate(14)" d="M60-80A100 100 0 1 1-60-80A82 82 0 1 0 60-80Z"/><rect x="-14" y="-112" width="28" height="106" rx="14"/></g></svg>'
+
+
 def is_browser_navigation(headers: Mapping[str, str]) -> bool:
     """True for a top-level page load in a browser (not an app, API call or asset)."""
     method = (headers.get("X-Forwarded-Method") or headers.get("X-Original-Method") or "GET").upper()
@@ -88,7 +92,7 @@ def render_waiting_page(headers: Mapping[str, str], svc: Any, server: Any, *,
     own_text = e(getattr(cfg, "waiting_text", "") or "").replace("{service}", names["service"]) \
         .replace("{server}", names["server"])
     logo = getattr(cfg, "waiting_logo", "") or ""
-    logo_html = f'<img class="logo" src="{e(logo)}" alt="">' if logo else ""
+    logo_html = f'<img class="logo" src="{e(logo)}" alt="">' if logo else MARK
     elapsed = max(0, int(time.time() - started_at)) if started_at else 0
     if quiet:
         title = t["quiet_title"].format(**names)
@@ -137,15 +141,19 @@ def render_waiting_page(headers: Mapping[str, str], svc: Any, server: Any, *,
 <meta name="robots" content="noindex">
 <title>{title}</title>
 <style>
-:root {{ color-scheme: light dark; --bg:#f5f6f8; --panel:#fff; --text:#1d2330; --muted:#6b7385; --accent:#2563eb; --track:#e2e5eb; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#0f1218; --panel:#171b23; --text:#e4e7ee; --muted:#8b93a6; --accent:#5b8cff; --track:#262c38; }} }}
-body {{ margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--text);
-  font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }}
-main {{ background:var(--panel); padding:32px 36px; border-radius:14px; max-width:440px; width:calc(100% - 32px); box-shadow:0 4px 24px rgba(0,0,0,.08); }}
-h1 {{ font-size:20px; margin:0 0 8px; }} .muted {{ color:var(--muted); font-size:13px; }}
-.bar {{ height:6px; background:var(--track); border-radius:3px; overflow:hidden; margin:18px 0 8px; }}
-#fill {{ height:100%; width:0; background:var(--accent); transition:width .25s linear; }}
-.elapsed {{ margin:0; }} .left {{ color:var(--muted); }}
-.logo {{ display:block; max-height:56px; max-width:180px; margin:0 0 14px; }} button {{ font:inherit; margin-top:12px; padding:8px 16px; border-radius:8px; border:0; background:var(--accent); color:#fff; cursor:pointer; }}
+:root {{ color-scheme: light dark; --gradient:linear-gradient(100deg,#22c5cf,#4ff0b8);
+  --bg:#0d1113; --glow1:rgba(45,216,193,.30); --glow2:rgba(29,127,122,.55); --card:rgba(255,255,255,.065); --line:rgba(255,255,255,.14); --text:#fff; --muted:rgba(255,255,255,.68); --track:rgba(255,255,255,.14); --up:#8fe3a6; --wake:#ffc27a; --bad:#ff8a80; }}
+@media (prefers-color-scheme: light) {{ :root {{ --bg:#eef5f4; --glow1:rgba(45,216,193,.28); --glow2:rgba(79,240,184,.30); --card:rgba(255,255,255,.82); --line:rgba(11,60,55,.16); --text:#10211f; --muted:#51645f; --track:rgba(11,60,55,.12); --up:#1a7a3c; --wake:#96580a; --bad:#bf3630; }} }}
+html {{ background:var(--bg); }}
+body {{ margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:radial-gradient(640px 520px at 6% 4%,var(--glow1),transparent),radial-gradient(1000px 560px at 100% -8%,var(--glow2),transparent) fixed; color:var(--text);
+  font:15px/1.5 "Hanken Grotesk",Inter,Roboto,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }}
+main {{ background:var(--card); border:1px solid var(--line); padding:28px; border-radius:20px; max-width:440px; box-sizing:border-box; width:calc(100% - 32px); box-shadow:0 8px 24px rgba(0,0,0,.18); }}
+h1 {{ font-size:28px; line-height:1.15; letter-spacing:-.03em; font-weight:700; margin:0 0 10px; }} .muted {{ color:var(--muted); font-size:13px; }}
+.mark {{ display:block; width:46px; height:46px; margin:0 0 20px; border-radius:12px; box-shadow:0 0 26px rgba(45,216,193,.45); }}
+.bar {{ height:6px; background:var(--track); border-radius:3px; overflow:hidden; margin:20px 0 10px; }}
+#fill {{ height:100%; width:0; border-radius:3px; background:var(--gradient); transition:width .25s linear; }}
+.elapsed {{ margin:0; font-variant-numeric:tabular-nums; }} .left {{ color:var(--muted); }}
+.logo {{ display:block; max-height:56px; max-width:180px; margin:0 0 18px; }}
+button {{ font:inherit; font-weight:600; margin-top:12px; min-height:42px; padding:0 18px; border-radius:12px; border:0; background:var(--gradient); color:#0b1f1d; cursor:pointer; }}
 </style></head>
 <body><main>{logo_html}<h1>{title}</h1>{body}</main>{script}</body></html>"""

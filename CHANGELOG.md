@@ -2,6 +2,16 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
+## Unreleased
+
+### New look
+
+- **Dashboard in the same design as the Sensery web interface**: teal glow, glass cards, tiles with icons, a page title with the state of every server, and a floating navigation at the bottom that works with the thumb on a phone. Waiting page, family page and app icon match.
+- **Dark by default.** Light and "Auto" (follows the device) are in the menu (•••) in the header. A choice you made before is kept.
+- **DE/EN switch** directly in the header and on the login page.
+- **Save bar only when needed**: it shows how many settings you changed, changed fields show their previous value, and leaving the settings with unsaved changes asks first.
+- On phones the servers come before the statistics, and wide tables scroll sideways.
+
 ## 1.6.1 – 2026-12-24
 
 Only the Home Assistant integration changes, the service is the same as 1.6.0.

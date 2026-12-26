@@ -25,6 +25,8 @@ from typing import Any, Callable
 
 from flask import Flask, Response, jsonify, request
 
+from waiting_page import MARK
+
 PRIVATE = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128", "fc00::/7", "fe80::/10")
 CSRF_HEADER = "X-Requested-With"
 
@@ -204,30 +206,33 @@ def render_page(cfg: FamilyConfig, lang: str, servers: list[dict], on_battery: b
 <meta name="robots" content="noindex">
 <title>{title}</title>
 <style>
-:root {{ color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --text:#1d2330; --muted:#6b7280; --up:#16a34a; --wake:#d97706; --down:#64748b; --accent:#2563eb; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#11141a; --card:#1b2029; --text:#e6e9ef; --muted:#9aa3b2; --accent:#3b82f6; }} }}
+:root {{ color-scheme: light dark; --gradient:linear-gradient(100deg,#22c5cf,#4ff0b8);
+  --bg:#0d1113; --glow1:rgba(45,216,193,.30); --glow2:rgba(29,127,122,.55); --card:rgba(255,255,255,.065); --line:rgba(255,255,255,.14); --text:#fff; --muted:rgba(255,255,255,.68); --track:rgba(255,255,255,.14); --up:#8fe3a6; --wake:#ffc27a; --bad:#ff8a80; }}
+@media (prefers-color-scheme: light) {{ :root {{ --bg:#eef5f4; --glow1:rgba(45,216,193,.28); --glow2:rgba(79,240,184,.30); --card:rgba(255,255,255,.82); --line:rgba(11,60,55,.16); --text:#10211f; --muted:#51645f; --track:rgba(11,60,55,.12); --up:#1a7a3c; --wake:#96580a; --bad:#bf3630; }} }}
+html {{ background:var(--bg); }}
 * {{ box-sizing: border-box; }}
-body {{ margin:0; font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }}
-main {{ max-width:520px; margin:0 auto; padding:28px 16px 40px; }}
-h1 {{ font-size:1.5rem; margin:0 0 18px; }}
-.card {{ background:var(--card); border-radius:16px; padding:18px 18px 16px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); }}
+body {{ margin:0; min-height:100vh; font:17px/1.45 "Hanken Grotesk",Inter,Roboto,system-ui,sans-serif; background:radial-gradient(640px 520px at 6% 4%,var(--glow1),transparent),radial-gradient(1000px 560px at 100% -8%,var(--glow2),transparent) fixed; color:var(--text); -webkit-font-smoothing:antialiased; }}
+main {{ max-width:520px; margin:0 auto; padding:28px 18px 40px; }}
+.mark {{ display:block; width:42px; height:42px; border-radius:11px; box-shadow:0 0 26px rgba(45,216,193,.45); }}
+h1 {{ font-size:40px; line-height:1.05; letter-spacing:-.035em; font-weight:700; margin:34px 0 20px; }}
+.card {{ background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); }}
 .row {{ display:flex; align-items:center; justify-content:space-between; gap:12px; }}
-.name {{ font-weight:600; font-size:1.15rem; }}
-.state {{ display:flex; align-items:center; gap:8px; color:var(--muted); margin-top:4px; }}
-.dot {{ width:12px; height:12px; border-radius:50%; background:var(--down); flex:none; }}
-.up .dot {{ background:var(--up); }} .waking .dot {{ background:var(--wake); animation:pulse 1.2s infinite; }}
+.name {{ font-weight:650; font-size:1.2rem; letter-spacing:-.02em; }}
+.state {{ display:flex; align-items:center; gap:12px; color:var(--muted); margin:6px 0 0 4px; }}
+.dot {{ --c:var(--muted); width:8px; height:8px; border-radius:50%; background:var(--c); box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 25%,transparent); flex:none; }}
+.up .dot {{ --c:#36e2c4; }} .waking .dot {{ --c:var(--wake); animation:pulse 1.2s infinite; }}
 @keyframes pulse {{ 50% {{ opacity:.35; }} }}
-button {{ font:inherit; font-weight:600; border:0; border-radius:12px; padding:12px 20px; background:var(--accent); color:#fff; cursor:pointer; min-width:110px; }}
-button[disabled] {{ opacity:.5; cursor:default; }}
-.bar {{ height:6px; border-radius:3px; background:rgba(127,127,127,.2); margin-top:12px; overflow:hidden; }}
-.bar i {{ display:block; height:100%; background:var(--wake); width:0; transition:width .8s linear; }}
+button {{ font:inherit; font-weight:600; border:0; border-radius:12px; min-height:46px; padding:0 20px; background:var(--gradient); color:#0b1f1d; cursor:pointer; min-width:110px; }}
+button[disabled] {{ opacity:.45; cursor:default; }}
+.bar {{ height:6px; border-radius:3px; background:var(--track); margin-top:14px; overflow:hidden; }}
+.bar i {{ display:block; height:100%; border-radius:3px; background:var(--gradient); width:0; transition:width .8s linear; }}
 .note {{ color:var(--muted); font-size:.95rem; margin-top:8px; }}
 .note.ready {{ color:var(--up); font-weight:600; }}
 .bar i.indef {{ width:35%; animation:slide 1.4s ease-in-out infinite; }}
 @keyframes slide {{ 0% {{ margin-left:-35%; }} 100% {{ margin-left:100%; }} }}
-.battery {{ background:#fee2e2; color:#7f1d1d; border-radius:12px; padding:10px 14px; margin-bottom:14px; }}
+.battery {{ background:var(--card); border:1px solid var(--bad); color:var(--bad); border-radius:16px; padding:12px 16px; margin-bottom:12px; }}
 </style></head>
-<body><main><h1>{title}</h1><div id="battery"></div><div id="list"></div></main>
+<body><main>{MARK}<h1>{title}</h1><div id="battery"></div><div id="list"></div></main>
 <script>
 const D = {data};
 const tx = D.texts;
