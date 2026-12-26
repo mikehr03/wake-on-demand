@@ -17,6 +17,29 @@ const DE = {
   "Sign out": "Abmelden",
   "Signed out.": "Abgemeldet.",
   "Overview": "Übersicht",
+  "Servers": "Server",
+  "Menu": "Menü",
+  "Appearance": "Darstellung",
+  "is awake": "ist wach",
+  "is asleep": "schläft",
+  "is waking up": "wird geweckt",
+  "is going to sleep": "geht schlafen",
+  "last 24 h": "letzte 24 Std.",
+  "last 7 days": "letzte 7 Tage",
+  "average, 7 days": "Schnitt, 7 Tage",
+  "requests, 24 h": "Anfragen, 24 Std.",
+  "Good": "Gut",
+  "Check": "Prüfen",
+  "Boot time": "Bootzeit",
+  "Unknown hosts": "Unbekannte Hosts",
+  "Discard": "Verwerfen",
+  "Save": "Speichern",
+  "Unsaved changes": "Ungespeicherte Änderungen",
+  "Discard unsaved changes?": "Ungespeicherte Änderungen verwerfen?",
+  "1 change": "1 Änderung",
+  "was {v}": "bisher {v}",
+  "empty": "leer",
+  "{n} changes": "{n} Änderungen",
   "History": "Verlauf",
   "Logs": "Logs",
   "Settings": "Einstellungen",
@@ -720,7 +743,7 @@ const DE = {
 };
 
 let lang = localStorage.getItem("wod-lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
-let theme = localStorage.getItem("wod-theme") || "auto";
+let theme = localStorage.getItem("wod-theme") || "dark";
 
 function t(key, params = {}) {
   let s = (lang === "de" && DE[key]) || key;
@@ -759,18 +782,20 @@ function applyTheme() {
 
 function applyPrefs() {
   document.documentElement.lang = lang;
-  $$(".lang-select").forEach((s) => { s.value = lang; });
+  $$("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
   $$(".theme-select").forEach((s) => { s.value = theme; });
   translateTree(document.body);
 }
 
-$$(".lang-select").forEach((s) => s.addEventListener("change", () => {
-  lang = s.value;
+$$("[data-lang]").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.lang === lang) return;
+  lang = b.dataset.lang;
   localStorage.setItem("wod-lang", lang);
   applyPrefs();
   servicesForFilter = [];
   $("#histService").innerHTML = `<option value="">${esc(t("All services"))}</option>`;
-  if (!$("#main").classList.contains("hidden")) switchTab(currentTab);
+  // Unsaved settings stay in the form, only its labels change.
+  if (!$("#main").classList.contains("hidden")) { if (unsaved()) { renderEyebrows(); markChanges(); } else switchTab(currentTab); }
   else if (!$("#loginHint").dataset.custom) $("#loginHint").textContent = t("Sign in to the dashboard.");
 }));
 $$(".theme-select").forEach((s) => s.addEventListener("change", () => {
@@ -828,6 +853,8 @@ function showLogin(hint) {
   stopTimers();
   stopLive();
   $("#main").classList.add("hidden");
+  $("#menu").open = false;
+  formBase = yamlBase = null;
   $("#login").classList.remove("hidden");
   $("#loginHint").textContent = hint || t("Sign in to the dashboard.");
   if (hint) $("#loginHint").dataset.custom = "1"; else delete $("#loginHint").dataset.custom;
@@ -951,7 +978,11 @@ function switchTab(tab) {
   if (!isAdmin() && ["history", "logs", "settings"].includes(tab)) tab = "overview";
   currentTab = tab;
   history.replaceState(null, "", "#" + tab);
-  $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $$("nav button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  renderEyebrows();
   $$("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   stopTimers();
   if (tab === "overview") { loadOverview(); overviewTimer = setInterval(loadOverview, liveOn ? 30000 : 5000); }
@@ -960,7 +991,41 @@ function switchTab(tab) {
   if (tab === "logs") { renderLogs(); pollLogs(); logTimer = setInterval(pollLogs, 2000); }
   if (tab === "settings") setSettingsMode(settingsMode);
 }
-$$("nav button").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+function openTab(tab) {
+  if (tab === currentTab && unsaved()) return;
+  if (!mayLeave()) return;
+  switchTab(tab);
+  window.scrollTo(0, 0);
+}
+$$("nav button").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
+$("header .brand").addEventListener("click", (e) => { e.preventDefault(); openTab("overview"); });
+document.addEventListener("click", (e) => { if (!$("#menu").contains(e.target)) $("#menu").open = false; });
+
+// "Saturday, December 26 · wake-on-demand" above every page title.
+function renderEyebrows() {
+  const day = new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-US", { weekday: "long", day: "numeric", month: "long" });
+  $$(".eyebrow").forEach((el) => { el.textContent = `${day} · wake-on-demand`; });
+}
+
+// One line under the title: what every server is doing right now.
+function renderSituation(servers) {
+  const state = (s) => (s.waiting > 0 ? ["warn", t("is waking up")] : s.sleeping && s.awake ? ["warn", t("is going to sleep")]
+    : s.awake ? ["on", t("is awake")] : ["off", t("is asleep")]);
+  $("#situation").innerHTML = servers.map((s) => {
+    const [cls, txt] = state(s);
+    return `<div><i class="dot ${cls}"></i><b>${esc(s.name)}</b> <span>${esc(txt)}</span></div>`;
+  }).join("");
+}
+
+const icon = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICONS = {
+  power: "M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13",
+  calendar: "M5 3H6V1H8V3H16V1H18V3H19C20.11 3 21 3.89 21 5V19C21 20.1 20.11 21 19 21H5C3.9 21 3 20.11 3 19V5C3 3.89 3.9 3 5 3M5 19H19V9H5V19M5 7H19V5H5V7M17 11V13H7V11H17",
+  timer: "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
+  alert: "M11,15H13V17H11V15M11,7H13V13H11V7M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z",
+  mute: "M22.11,21.46L2.39,1.73L1.11,3L5.83,7.72C5.29,8.73 5,9.86 5,11V17L3,19V20H18.11L20.84,22.73L22.11,21.46M7,18V11C7,10.39 7.11,9.79 7.34,9.23L16.11,18H7M10,21H14A2,2 0 0,1 12,23A2,2 0 0,1 10,21M8.29,5.09C8.82,4.75 9.4,4.5 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V15.8L17,13.8V11A5,5 0 0,0 12,6C11.22,6 10.45,6.2 9.76,6.56L8.29,5.09Z",
+  unknown: "M15,20A1,1 0 0,0 14,19H13V17H17A2,2 0 0,0 19,15V5A2,2 0 0,0 17,3H7A2,2 0 0,0 5,5V15A2,2 0 0,0 7,17H11V19H10A1,1 0 0,0 9,20H2V22H9A1,1 0 0,0 10,23H14A1,1 0 0,0 15,22H22V20H15M7,15V5H17V15H7M11.95,6C11.17,6 10.55,6.18 10.07,6.5C9.61,6.89 9.38,7.4 9.39,8.1L9.4,8.13H11.11C11.12,7.86 11.2,7.65 11.36,7.5C11.5,7.38 11.72,7.31 11.95,7.31C12.22,7.31 12.45,7.4 12.61,7.56C12.77,7.73 12.85,7.96 12.85,8.22C12.85,8.5 12.78,8.75 12.64,8.95C12.5,9.16 12.33,9.33 12.1,9.5C11.65,9.78 11.34,10.05 11.17,10.29C11,10.5 10.89,10.89 10.89,11.33H12.67C12.67,11.06 12.7,10.84 12.78,10.68C12.86,10.5 13,10.36 13.24,10.21C13.64,10 13.97,9.74 14.22,9.39C14.5,9.03 14.62,8.67 14.62,8.22C14.62,7.55 14.38,7 13.9,6.61C13.42,6.2 12.77,6 11.95,6M10.89,12.22V14H12.67V12.22H10.89Z",
+};
 
 // ------------------------------------------------------------ overview ----
 async function loadOverview() {
@@ -1047,11 +1112,16 @@ async function loadOverview() {
     wakes24 += s.wakes_24h || 0; wakes7 += s.wakes_7d || 0; timeouts += s.timeouts_7d || 0;
     if (s.avg_boot_7d) boots.push(s.avg_boot_7d);
   });
-  const avgBoot = boots.length ? (boots.reduce((a, b) => a + b, 0) / boots.length).toFixed(1) + " s" : "–";
+  const avgBoot = boots.length ? fmtNum(boots.reduce((a, b) => a + b, 0) / boots.length, 1) : "–";
   $("#stats").innerHTML = [
-    [wakes24, "Wakes (24 h)"], [wakes7, "Wakes (7 days)"], [avgBoot, "Avg. boot time (7 days)"],
-    [timeouts, "Timeouts (7 days)"], [st.suppressed_24h, "Suppressed requests (24 h)"], [st.rejected_24h, "Unknown hosts (24 h)"],
-  ].map(([v, l]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${esc(t(l))}</div></div>`).join("");
+    ["power", wakes24, "", "Wakes", "last 24 h"], ["calendar", wakes7, "", "Wakes", "last 7 days"],
+    ["timer", avgBoot, boots.length ? "s" : "", "Boot time", "average, 7 days"],
+    ["alert", timeouts, "", "Timeouts", "last 7 days", timeouts ? "warn" : "ok"],
+    ["mute", st.suppressed_24h, "", "Suppressed", "requests, 24 h"], ["unknown", st.rejected_24h, "", "Unknown hosts", "last 24 h"],
+  ].map(([ic, v, unit, name, info, rating]) => `<div class="tile ${rating === "warn" ? "t-warn" : ""}">
+    <div class="top">${icon(ICONS[ic])}${rating ? `<b class="c-${rating}">${t(rating === "ok" ? "Good" : "Check")}</b>` : ""}</div>
+    <div class="v">${esc(v)}${unit ? `<small>${unit}</small>` : ""}</div><div class="name">${esc(t(name))}</div><div class="l">${esc(t(info))}</div></div>`).join("");
+  renderSituation(d.servers || []);
 
   const focused = document.activeElement;
   if (!(focused && focused.tagName === "SELECT" && $("#servers").contains(focused)))
@@ -1268,15 +1338,15 @@ function renderPeers(peers) {
   const el = $("#peers");
   if (!peers.length) { el.innerHTML = ""; return; }
   const now = Date.now() / 1000;
-  el.innerHTML = `<h2>${t("Connected instances and plugins")}</h2><table class="table small"><thead><tr><th>${t("Name")}</th><th>${t("Type")}</th>
+  el.innerHTML = `<h2>${t("Connected instances and plugins")}</h2><div class="table-wrap"><table class="table small"><thead><tr><th>${t("Name")}</th><th>${t("Type")}</th>
     <th>${t("Last contact")}</th><th>${t("Last wake request")}</th></tr></thead><tbody>${peers.map((p) => {
       const stale = now - (p.last || 0) > 86400;
       const kind = p.kind === "zoraxy" ? `${t("Zoraxy plugin")}${p.version ? ` ${p.version}` : ""}` : t("second instance");
       return `<tr><td><b>${esc(p.name)}</b> <span class="muted mono">${esc(p.ip)}</span></td><td>${esc(kind)}</td>
         <td>${p.last ? `<span class="${stale ? "error" : ""}">${esc(ago(p.last))}</span>` : "–"}</td>
         <td>${p.last_ask ? esc(ago(p.last_ask)) + ` <span class="muted">(${esc(t("{n} in total", { n: p.asks }))})</span>` : "–"}</td></tr>`;
-    }).join("")}</tbody></table>
-    <p class="muted small">${esc(t("They ask this instance before waking, so quiet hours, quarantine and the history apply to them too."))}</p>`;
+    }).join("")}</tbody></table></div>
+    <p class="hint">${esc(t("They ask this instance before waking, so quiet hours, quarantine and the history apply to them too."))}</p>`;
 }
 
 function renderJobs(jobs) {
@@ -1325,26 +1395,26 @@ async function loadLedger() {
   try { d = await api(`ledger?days=${Math.max(statsDays, 28)}`); } catch (_) { return; }
   const cur = d.currency || "";
   const rows = d.weeks.slice(0, 16);
-  $("#ledgerWeeks").innerHTML = rows.length ? `<table class="table small"><thead><tr><th>${t("Week")}</th><th>${t("Server")}</th><th>${t("Wakes")}</th>
+  $("#ledgerWeeks").innerHTML = rows.length ? `<div class="table-wrap"><table class="table small"><thead><tr><th>${t("Week")}</th><th>${t("Server")}</th><th>${t("Wakes")}</th>
     <th>${t("False wakes")}</th><th>${t("Awake")}</th><th>${t("Energy")}</th><th>${t("Cost")}</th><th>${t("per wake")}</th></tr></thead><tbody>${rows.map((w) => `<tr>
     <td>${esc(w.week)}</td><td>${esc(w.name)}</td><td>${w.wakes}</td>
     <td>${w.false ? `<span class="badge bad">${w.false}</span>${w.false_wh ? ` <span class="muted">${fmtNum(w.false_wh / 1000, 2)} kWh</span>` : ""}` : "0"}</td>
     <td>${fmtNum(w.awake_h, 1)} h</td><td>${w.measured ? fmtNum(w.wh / 1000, 2) + " kWh" : "–"}</td>
-    <td>${w.measured && w.cost ? fmtNum(w.cost, 2) + " " + esc(cur) : "–"}</td><td>${w.wh_per_wake != null ? w.wh_per_wake + " Wh" : "–"}</td></tr>`).join("")}</tbody></table>`
+    <td>${w.measured && w.cost ? fmtNum(w.cost, 2) + " " + esc(cur) : "–"}</td><td>${w.wh_per_wake != null ? w.wh_per_wake + " Wh" : "–"}</td></tr>`).join("")}</tbody></table></div>`
     : `<p class="muted small">${t("No wakes yet.")}</p>`;
   const names = d.client_names || {};
   const qset = new Set((d.quarantine || []).map((x) => x.client + "|" + x.user_agent));
   const cl = d.clients || [];
-  $("#ledgerClients").innerHTML = cl.length ? `<table class="table small"><thead><tr><th>${t("Device")}</th><th>${t("App")}</th><th>${t("Wakes")}</th>
+  $("#ledgerClients").innerHTML = cl.length ? `<div class="table-wrap"><table class="table small"><thead><tr><th>${t("Device")}</th><th>${t("App")}</th><th>${t("Wakes")}</th>
     <th>${t("False wakes")}</th><th>${t("Awake")}</th><th>${t("Energy")}</th><th>${t("Cost")}</th></tr></thead><tbody>${cl.map((c) => `<tr>
     <td>${esc(names[c.client] || c.client || "–")}${names[c.client] ? ` <span class="muted mono">${esc(c.client)}</span>` : ""}${qset.has(c.client + "|" + c.user_agent) ? ` <span class="badge bad">${t("quarantined")}</span>` : ""}</td>
     <td>${esc(c.app || "–")}</td><td>${c.wakes}</td><td>${c.false ? `<span class="badge bad">${c.false}</span>` : "0"}</td>
     <td>${fmtNum(c.awake_h, 1)} h</td><td>${c.measured ? fmtNum(c.wh / 1000, 2) + " kWh" : "–"}</td>
-    <td>${c.measured && c.cost ? fmtNum(c.cost, 2) + " " + esc(cur) : "–"}</td></tr>`).join("")}</tbody></table>`
+    <td>${c.measured && c.cost ? fmtNum(c.cost, 2) + " " + esc(cur) : "–"}</td></tr>`).join("")}</tbody></table></div>`
     : `<p class="muted small">${t("No wakes by requests yet.")}</p>`;
-  $("#ledgerWakes").innerHTML = `<table class="table small"><tbody>${d.wakes.slice(0, 30).map((w) => `<tr>
+  $("#ledgerWakes").innerHTML = `<div class="table-wrap"><table class="table small"><tbody>${d.wakes.slice(0, 30).map((w) => `<tr>
     <td>${fmtTime(w.ts)}</td><td>${esc(serverName(w.server))}</td><td>${esc(w.source === "request" ? (w.app || w.client || "") + " " + (w.path || "") : t(w.source))}</td>
-    <td>${ledgerBits(w, cur)}</td></tr>`).join("")}</tbody></table>`;
+    <td>${ledgerBits(w, cur)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function ledgerBits(e, cur) {
   const bits = [];
@@ -1716,6 +1786,7 @@ async function loadSettings() {
     : `<div class="notice warn">${t("The config file is read-only – mount it without <code>:ro</code> to save changes here.")}</div>`;
   $("#saveBtn").disabled = !d.writable;
   renderConfig(d.config);
+  setFormBase();
   renderBackupStatus(d.backup);
   loadTokens(); loadPasskeys();
 }
@@ -2289,6 +2360,58 @@ $("#testMqtt").addEventListener("click", (e) => testConnection(e.target, $("#mqt
 
 // YAML view
 let settingsMode = "form";
+
+// Unsaved changes: the form is compared with its state right after loading, so undoing an
+// edit by hand also clears the bar.
+let formBase = null, yamlBase = null;
+const snapshot = () => JSON.parse(JSON.stringify(collectExtras(collectConfig())));
+function countChanges(a, b) {
+  if (JSON.stringify(a) === JSON.stringify(b)) return 0;
+  const plain = (x) => x && typeof x === "object" && !Array.isArray(x);
+  if (!plain(a) || !plain(b)) return 1;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].reduce((n, k) => n + countChanges(a[k], b[k]), 0);
+}
+const fieldValue = (el) => (el.type === "checkbox" ? String(el.checked) : el.value);
+function setFormBase() {
+  try { formBase = snapshot(); } catch (_) { formBase = null; }
+  $$("#settingsForm input, #settingsForm select, #settingsForm textarea").forEach((el) => { el.dataset.base = fieldValue(el); });
+  markChanges();
+}
+function changeCount() {
+  if (!formBase) return 0;
+  try { return countChanges(formBase, snapshot()); } catch (_) { return 1; }   // e.g. the same server key twice
+}
+function markChanges() {
+  const n = changeCount();
+  $("#changeCount").textContent = n === 1 ? t("1 change") : t("{n} changes", { n });
+  $("#saveBar").classList.toggle("hidden", !n);
+  $$("#settingsForm label").forEach((lb) => {
+    const el = $("input, select, textarea", lb);
+    const changed = !!el && el.dataset.base !== undefined && el.dataset.base !== fieldValue(el);
+    lb.classList.toggle("changed", changed);
+    const show = changed && el.type !== "password" && el.type !== "checkbox" && el.tagName !== "TEXTAREA";
+    if (show) lb.dataset.was = t("was {v}", { v: (el.tagName === "SELECT" ? ([...el.options].find((o) => o.value === el.dataset.base) || {}).text : el.dataset.base) || t("empty") });
+    else delete lb.dataset.was;
+  });
+  markNav();
+}
+function markYaml() {
+  $("#yamlBar").classList.toggle("hidden", !yamlDirty());
+  markNav();
+}
+const yamlDirty = () => yamlBase !== null && $("#yamlText").value !== yamlBase;
+function unsaved() {
+  if (currentTab !== "settings") return false;
+  return settingsMode === "yaml" ? yamlDirty() : settingsMode === "form" && changeCount() > 0;
+}
+const markNav = () => $('nav [data-tab="settings"]').classList.toggle("unsaved", unsaved());
+const mayLeave = () => !unsaved() || confirm(t("Discard unsaved changes?"));
+["input", "change"].forEach((ev) => $("#settingsForm").addEventListener(ev, () => markChanges()));
+// Buttons that add or remove rows change the form without an input event.
+$("#settingsForm").addEventListener("click", (e) => { if (e.target.closest("button")) setTimeout(markChanges); });
+$("#yamlText").addEventListener("input", markYaml);
+window.addEventListener("beforeunload", (e) => { if (unsaved()) e.preventDefault(); });
+
 function setSettingsMode(mode) {
   if (!["form", "yaml", "diagnose"].includes(mode)) mode = "form";
   settingsMode = mode;
@@ -2297,9 +2420,11 @@ function setSettingsMode(mode) {
   $("#yamlView").classList.toggle("hidden", mode !== "yaml");
   $("#diagView").classList.toggle("hidden", mode !== "diagnose");
   $("#extraCards").classList.toggle("hidden", mode !== "form");
+  formBase = yamlBase = null;
+  markChanges(); markYaml();
   if (mode === "yaml") loadYaml(); else if (mode === "diagnose") runDiagnose(); else loadSettings();
 }
-$$("[data-mode]").forEach((b) => b.addEventListener("click", () => setSettingsMode(b.dataset.mode)));
+$$("[data-mode]").forEach((b) => b.addEventListener("click", () => { if (mayLeave()) setSettingsMode(b.dataset.mode); }));
 
 async function runDiagnose() {
   const out = $("#diagResult");
@@ -2348,6 +2473,8 @@ async function loadYaml() {
   try {
     const d = await api("config/raw");
     $("#yamlText").value = d.yaml;
+    yamlBase = $("#yamlText").value;
+    markYaml();
     $("#saveYaml").disabled = !d.writable;
   } catch (err) { $("#yamlError").textContent = err.message; }
 }
@@ -2373,6 +2500,7 @@ $("#importYaml").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   $("#yamlText").value = await file.text();
+  markYaml();
   e.target.value = "";
   toast(t("Imported – check and save"));
 });
@@ -2395,6 +2523,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   try {
     const d = await api("config", { method: "PUT", body: cfg });
     renderConfig(d.config);
+    setFormBase();
     servicesForFilter = [];
     toast(t("Saved and applied – no restart needed"));
   } catch (err) { $("#saveError").textContent = err.message; }

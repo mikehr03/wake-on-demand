@@ -3,9 +3,9 @@
 [← Documentation](README.md)
 
 Open `http://<host>:8081` and sign in with `DASHBOARD_PASSWORD`. Without that variable the
-dashboard is disabled. It is available in English and German (browser language by default) and
-has a light, dark and automatic theme; both are switched in the header and remembered per
-browser.
+dashboard is disabled. It is available in English and German (browser language by default), switch
+with DE/EN in the header. It is dark by default; light and automatic (follows the device) are in the
+menu (•••) next to it. Both choices are remembered per browser.
 
 ![Dashboard overview](screenshots/overview.png)
 
@@ -25,6 +25,9 @@ browser.
 ![Settings](screenshots/settings.png)
 
 ## Saving settings
+
+As soon as something differs from the saved settings, a bar above the navigation shows the number
+of changes with **Discard** and **Save**, and changed fields are marked with their previous value.
 
 Saving validates the config, writes `config.yaml` (the previous version is kept as
 `config.yaml.bak`) and applies it immediately. The form does not keep comments in `config.yaml`.
@@ -55,7 +58,7 @@ certificate.
 
 Wakes, sleeps and power changes are pushed to the dashboard (Server-Sent Events on
 `/api/stream`). It falls back to polling every 5 s when that does not work. The dot next to the
-name is green while live. Behind a proxy, turn off response buffering for `/api/stream` if
+language switch is teal while live. Behind a proxy, turn off response buffering for `/api/stream` if
 updates arrive late (nginx: `X-Accel-Buffering` is already sent).
 
 ## Update hint
