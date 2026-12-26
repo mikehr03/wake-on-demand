@@ -12,6 +12,8 @@ Drop-in update for 1.6: no new dependencies, no config changes. Only the look an
 - **Dark by default.** Light and "Auto" (follows the device) are in the menu (•••) in the header. A choice you made before is kept.
 - **DE/EN switch** directly in the header and on the login page.
 - **Save bar only when needed**: it shows how many settings you changed, changed fields show their previous value, and leaving the settings with unsaved changes asks first.
+- Fixed on phones: port numbers and "Wake now" no longer break into two lines.
+- New screenshots in the README and the docs, with phone and light mode.
 - On phones the servers come before the statistics, and wide tables scroll sideways.
 
 ## 1.6.1 – 2026-12-24

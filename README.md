@@ -37,8 +37,8 @@ reachable from anywhere.
 
 - **Wakes on the first request** and holds it until the service really answers. Many requests share
   one wake, and [ignore rules](docs/waking.md#ignore-rules) keep background polling from waking it.
-- **[Web dashboard](docs/dashboard.md)** with status, history, logs and settings. English and German,
-  light and dark, installable on your phone.
+- **[Web dashboard](docs/dashboard.md)** with status, history, logs and settings. Dark or light, made
+  for the phone too and installable as an app. Switch between English and German in the header.
 - **[Puts servers back to sleep](docs/sleeping.md)** when idle, via SSH, a webhook or Home Assistant,
   and can check for playback, downloads or backups first.
 - **[Wakes ahead of time](docs/waking.md#waking-ahead-of-time)** by schedule, calendar or presence, and
@@ -94,8 +94,10 @@ Running without Docker, image tags and upgrading: [Installation](docs/installati
 | Statistics | Day timeline |
 |---|---|
 | ![Statistics with wakes per day, awake hours, boot times and a weekday/hour heatmap](docs/screenshots/statistics.png) | ![Timeline of one day: when each server was awake, every wake, sleep and warning](docs/screenshots/timeline.png) |
-| **Waiting page** | **Dark mode, German** |
-| ![Waiting page shown while the server boots](docs/screenshots/waiting-page.png) | ![Dashboard overview in dark mode, German](docs/screenshots/overview-dark-de.png) |
+| **Waiting page** | **Settings** |
+| ![Waiting page shown while the server boots](docs/screenshots/waiting-page.png) | ![Settings with a save bar that counts the changes](docs/screenshots/settings.png) |
+| **On the phone** (overview, settings, family page) | **Light mode** |
+| ![Overview, settings and family page on a phone](docs/screenshots/phone.png) | ![Dashboard overview in light mode](docs/screenshots/overview-light.png) |
 
 ## ⚠️ Good to know
 
@@ -115,9 +117,12 @@ sofort durch. Schläft der Server, wird er per Wake-on-LAN geweckt und die Anfra
 antwortet. Danach kann er bei Leerlauf von selbst wieder schlafen gehen.
 
 1. Mit Docker **im selben Netz/VLAN wie der Server** starten, Befehle siehe [Quick start](#-quick-start).
-2. Dashboard unter `http://<host>:8081` öffnen (auf Deutsch verfügbar) und den Server eintragen.
+2. Dashboard unter `http://<host>:8081` öffnen und den Server eintragen. Deutsch oder Englisch wählst du
+   oben mit DE/EN.
 3. Im Proxy die Forward-Auth-Adresse `http://<host>:8080/forward-auth` setzen, Timeout mindestens 120
    Sekunden.
+
+![Dashboard auf Deutsch](docs/screenshots/overview-dark-de.png)
 
 Aus einer DMZ nur Port `8080` freigeben, nie das Dashboard auf `8081`. Alle Details stehen in der
 [Dokumentation](docs/README.md) (Englisch).
