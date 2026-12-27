@@ -21,6 +21,8 @@ COPY app.py history.py dashboard.py notify.py waiting_page.py timeplan.py power.
      tokens.py peer.py updates.py passkey.py ledger.py jobs.py prices.py smart.py gitbackup.py family.py predict.py dnswake.py \
      gunicorn.conf.py docker-entrypoint.sh ./
 COPY static ./static
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
+COPY licenses ./licenses
 
 # Starts as root only to fix ownership of mounted files, then runs as PUID/PGID (default 10001).
 EXPOSE 8080 8081
