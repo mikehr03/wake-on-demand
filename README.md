@@ -45,7 +45,8 @@ reachable from anywhere.
   stays quiet during quiet hours.
 - **[Statistics and costs](docs/statistics.md)**: awake hours, boot times, energy, and what each wake
   costs.
-- **[Home Assistant](docs/homeassistant/README.md)** through HACS or MQTT.
+- **[Home Assistant](docs/homeassistant/README.md)** through HACS or MQTT, with a
+  [dashboard card](docs/homeassistant/integration.md#dashboard-card) that comes with the integration.
 - **[Jobs](docs/jobs.md)** such as a night import: wake, work, wait, sleep.
 - **[Notifications and monitoring](docs/monitoring.md)**: ntfy, Gotify, Discord, Prometheus, Grafana and
   a self-check of the whole setup.
@@ -99,6 +100,10 @@ Running without Docker, image tags and upgrading: [Installation](docs/installati
 | **On the phone** (overview, settings, family page) | **Light mode** |
 | ![Overview, settings and family page on a phone](docs/screenshots/phone.png) | ![Dashboard overview in light mode](docs/screenshots/overview-light.png) |
 
+**Card for Home Assistant**, included in the integration
+
+![Home Assistant card: full view in dark and light, compact rows and the last 24 hours](docs/screenshots/ha-card.png)
+
 ## ⚠️ Good to know
 
 - Keep it on your internal network. From a DMZ, allow only port `8080`, never the dashboard on `8081`.
@@ -128,6 +133,9 @@ antwortet. Danach kann er bei Leerlauf von selbst wieder schlafen gehen.
    Sekunden.
 
 ![Dashboard auf Deutsch](docs/screenshots/overview-dark-de.png)
+
+Für Home Assistant gibt es eine [Integration](docs/homeassistant/integration.md), die ihre Karte gleich
+mitbringt: Dashboard bearbeiten → Karte hinzufügen → „Wake on Demand“ → Speichern.
 
 Aus einer DMZ nur Port `8080` freigeben, nie das Dashboard auf `8081`. Alle Details stehen in der
 [Dokumentation](docs/README.md) (Englisch).

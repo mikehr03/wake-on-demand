@@ -46,22 +46,50 @@ One device per server (linked to one device for the instance):
 
 Diagnostic sensors: last and typical boot time, idle time, quiet hours.
 
-## Lovelace card
+## Dashboard card
 
-The integration ships a card and loads it in every dashboard, so no resource needs to be added.
-Edit a dashboard → Add card → "Wake on Demand". The card has a visual editor (server, name,
-show jobs). In YAML:
+![The card in dark and light, as compact card and as history](../screenshots/ha-card.png)
+
+The integration ships the card and loads it by itself. There is no separate download and no
+resource to add:
+
+1. Open a dashboard, **Edit** → **Add card**.
+2. Choose **Wake on Demand** under "By card". Or pick any entity of a server: Home Assistant 2026.6
+   and later then suggests the card under "Community".
+3. The first server is already filled in. **Save**.
+
+The editor **(1.8)** lists what it found for the server and what is still missing, with a button to
+turn on auto-sleep or a link to the right page of this documentation. The card is in German when Home
+Assistant is, otherwise in English.
+
+![Card editor with server, view, colors and a preview](../screenshots/ha-card-editor.png)
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `entity` | Any entity of the server's device | The first server **(1.8)** |
+| `name` | Text | Name of the device |
+| `view` **(1.8)** | `full`, `status` (without the tabs), `history` (only the last 24 hours) or `compact` (one row) | `full` |
+| `theme` **(1.8)** | `auto` (follows Home Assistant), `dark` or `light` | `auto` |
+| `show_jobs` | `true` or `false` | `true` |
+| `show_switches` **(1.8)** | `true` or `false` | `true` |
 
 ```yaml
 type: custom:wake-on-demand-card
-entity: sensor.big_status   # any entity of the server's device
-name: Big                   # optional
-show_jobs: true             # optional
+entity: sensor.big_status
+view: compact
 ```
 
-It shows the status, a boot progress bar while it wakes (from the typical boot time), power,
-energy and cost today, a disk warning, the prediction, each job with its state and a run or
-cancel button, and the buttons wake, sleep and keep awake for 2 hours.
+What the card shows depends on what the service knows about the server:
+
+- **Status** with power draw, a countdown while it starts and the time until auto-sleep.
+- **Buttons**: wake, sleep (asks once more) and keep awake for 1, 2, 4 or 8 hours.
+- **Tiles**: energy and cost today, last wake, what keeps it awake, next scheduled wake and predicted
+  use. A tap opens the details in Home Assistant.
+- **History**: power and status of the last 24 hours, from the Home Assistant recorder.
+- **Jobs**: state, progress, next run, and a button to run or cancel.
+- **Automation**: the switches for auto-sleep, scheduled wake and quiet hours. They only do something
+  if the service has times or an idle limit [configured](../sleeping.md) for the server.
+- A **disk warning** if the last SMART check found a problem.
 
 With the MQTT bridge instead of the integration the prediction is the sensor "Predicted use"
 (timestamp, attributes `share` and `usual`).

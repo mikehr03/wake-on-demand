@@ -24,8 +24,13 @@ Wake on Demand weckt einen schlafenden Server per Wake-on-LAN, sobald jemand ein
 - Buttons zum Wecken, Schlafenlegen und Starten von Jobs, dazu ein Wachhalte-Timer
 - Schalter für Auto-Schlaf, geplantes Wecken und Ruhezeiten
 - Energie und Kosten, wenn der Dienst einen Stromsensor hat
-- Eine Dashboard-Karte und Aktionen für Automationen
+- Eine fertige Dashboard-Karte: Dashboard bearbeiten → Karte hinzufügen → **Wake on Demand** → Speichern
+- Aktionen für Automationen
 
 Alle Entitäten und Optionen: [Doku der Integration](docs/homeassistant/integration.md) (Englisch).
+
+![Die Karte in Dunkel und Hell, kompakt und als Verlauf](docs/screenshots/ha-card-de.png)
+
+Der Dienst hat dazu ein eigenes Web-Dashboard:
 
 ![Dashboard des Dienstes](docs/screenshots/overview-dark-de.png)

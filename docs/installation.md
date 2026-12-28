@@ -49,6 +49,11 @@ docker compose pull && docker compose up -d
 Afterwards open **Settings → Self-check** in the dashboard. It lists anything that is missing.
 What changed in each version is in the [changelog](../CHANGELOG.md).
 
+### From 1.7 to 1.8
+
+Only the Home Assistant card changes. Update the integration in HACS, restart Home Assistant and reload
+the browser. Cards you already have keep working and get the new look.
+
 ### From 1.6 to 1.7
 
 Nothing to change in the config. The dashboard has a new design and is dark by default; reload the
