@@ -17,8 +17,8 @@ docker run -d --name wake-on-demand --network host --restart unless-stopped \
 
 - `--network host` is required so the broadcast reaches your LAN.
 - The forward-auth API listens on port `8080`, the dashboard on port `8081`.
-- Image tags: `1` (latest 1.x, recommended), a minor version such as `1.7`, an exact version
-  such as `1.7.0`, and `latest`.
+- Image tags: `1` (latest 1.x, recommended), a minor version such as `1.8`, an exact version
+  such as `1.8.0`, and `latest`.
 - To build it yourself, clone this repo and use `build: .` in the compose file.
 
 ### File permissions
