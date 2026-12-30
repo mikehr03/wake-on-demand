@@ -65,6 +65,23 @@ async def test_options_flow(hass, aioclient_mock, state):
     assert entry.runtime_data.update_interval.total_seconds() == 30
 
 
+# -- card ---------------------------------------------------------------------------- #
+async def test_card_is_loaded_by_itself(hass, aioclient_mock, state):
+    import hashlib
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.wake_on_demand import CARD_FILE, CARD_URL
+
+    with (patch("homeassistant.components.frontend.add_extra_js_url") as add,
+          patch("homeassistant.components.http.HomeAssistantHTTP.async_register_static_paths",
+                new_callable=AsyncMock) as serve):
+        await setup(hass, aioclient_mock, state)
+    paths = [p for call in serve.await_args_list for p in call.args[0]]
+    assert str(CARD_FILE) in [p.path for p in paths if p.url_path == CARD_URL]
+    version = hashlib.sha256(CARD_FILE.read_bytes()).hexdigest()[:10]
+    assert add.call_args.args[1] == f"{CARD_URL}?v={version}"     # a changed file gets a new address
+
+
 # -- entities ------------------------------------------------------------------------ #
 async def test_entities_follow_the_state(hass, aioclient_mock, state):
     entry = await setup(hass, aioclient_mock, state)

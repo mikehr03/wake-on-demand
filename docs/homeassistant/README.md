@@ -9,7 +9,7 @@ exists twice.
 |---|---|---|
 | Needs | URL and token | An MQTT broker |
 | Setup | In the Home Assistant UI | `mqtt:` in `config.yaml` |
-| Extras | Actions, Lovelace card (1.6) | Event entities, blueprints, Assist sentences |
+| Extras | Actions, [dashboard card](integration.md#dashboard-card) | Event entities, blueprints, Assist sentences |
 | Details | [integration.md](integration.md) | below |
 
 ## Connection

@@ -290,6 +290,9 @@ def test_card_and_dashboard_pieces():
     assert "customElements.define('wake-on-demand-card'" in text and "translation_key" in text
     if shutil.which("node"):
         subprocess.run(["node", "--check", str(card)], check=True)
+        table = text[text.index("const TEXT = {"):text.index("const COLORS")]
+        script = table + ";const k=(l)=>Object.keys(TEXT[l]).join();if(k('en')!==k('de'))process.exit(1)"
+        subprocess.run(["node", "-e", script], check=True)     # every text exists in both languages
     html = (ROOT / "static/index.html").read_text()
     for el in ("tplPick", "tplAdd", "dnsUrl", "dnsTest", "usageCard", 'data-f="predict.enabled"'):
         assert el in html

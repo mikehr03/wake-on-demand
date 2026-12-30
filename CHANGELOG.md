@@ -2,6 +2,16 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
+## Unreleased (1.8.0)
+
+Only the Home Assistant integration changes. Existing cards keep working.
+
+- **New dashboard card** in the design of the dashboard: a drawn server that glows in the color of its state, power draw, boot countdown, time until auto-sleep, and the last 24 hours with power and status. Tabs for jobs and for the automation switches.
+- **Four views** (`view`: full, status, history, compact) and dark, light or automatic colors (`theme`).
+- **Easier to add**: the first server is filled in, the editor lists what it found and what is missing, and Home Assistant 2026.6 and later suggests the card when you pick an entity of a server.
+- **Safer and clearer buttons**: sleep asks once more, keep awake offers 1, 2, 4 or 8 hours, a pressed button is dimmed until the service has answered, and errors show up in the card.
+- Browsers load a changed card right after an update instead of keeping the old one.
+
 ## 1.7.0 – 2026-12-26
 
 Drop-in update for 1.6: no new dependencies, no config changes. Only the look and the handling of the web pages change.

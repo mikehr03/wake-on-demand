@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -27,10 +28,13 @@ type WodConfigEntry = ConfigEntry[WodCoordinator]
 LOG = logging.getLogger(__name__)
 CARD_URL = "/wake_on_demand/wake-on-demand-card.js"
 CARD_FILE = Path(__file__).parent / "frontend" / "wake-on-demand-card.js"
-CARD_VERSION = "1.7.0"
 
 TARGET = vol.Schema({vol.Required(ATTR_DEVICE_ID): vol.All(cv.ensure_list, [cv.string])}, extra=vol.ALLOW_EXTRA)
 KEEP_AWAKE = TARGET.extend({vol.Required("hours"): vol.All(vol.Coerce(float), vol.Range(min=-1, max=8760))})
+
+
+def _card_version() -> str:
+    return hashlib.sha256(CARD_FILE.read_bytes()).hexdigest()[:10]
 
 
 async def _register_card(hass: HomeAssistant) -> None:
@@ -42,7 +46,9 @@ async def _register_card(hass: HomeAssistant) -> None:
         from homeassistant.components.http import StaticPathConfig
 
         await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), True)])
-        add_extra_js_url(hass, f"{CARD_URL}?v={CARD_VERSION}")
+        # browsers cache the file for a month, the hash makes them load a changed card right away
+        version = await hass.async_add_executor_job(_card_version)
+        add_extra_js_url(hass, f"{CARD_URL}?v={version}")
     except Exception as err:  # noqa: BLE001 - the card is a bonus, the integration must still load
         LOG.warning("Wake on Demand card not registered: %s", err)
 

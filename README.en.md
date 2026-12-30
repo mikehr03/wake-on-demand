@@ -23,8 +23,13 @@ integration shows your servers in Home Assistant and lets you control them.
 - Buttons to wake it, put it to sleep and run jobs, and a keep-awake timer
 - Switches for auto-sleep, scheduled wake and quiet hours
 - Energy and cost, if the service has a power sensor
-- A dashboard card and actions for automations
+- A dashboard card, ready to use: edit a dashboard → Add card → **Wake on Demand** → Save
+- Actions for automations
 
 All entities and options: [integration documentation](docs/homeassistant/integration.md).
+
+![The card in dark and light, as compact card and as history](docs/screenshots/ha-card.png)
+
+The service has its own web dashboard:
 
 ![Dashboard of the service](docs/screenshots/overview.png)
