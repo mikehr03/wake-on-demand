@@ -2,7 +2,7 @@
 
 All notable changes to wake-on-demand. New options are always off until you configure them.
 
-## Unreleased (1.8.0)
+## 1.8.0 – 2026-12-30
 
 Only the Home Assistant integration changes. Existing cards keep working.
 
@@ -11,6 +11,7 @@ Only the Home Assistant integration changes. Existing cards keep working.
 - **Easier to add**: the first server is filled in, the editor lists what it found and what is missing, and Home Assistant 2026.6 and later suggests the card when you pick an entity of a server.
 - **Safer and clearer buttons**: sleep asks once more, keep awake offers 1, 2, 4 or 8 hours, a pressed button is dimmed until the service has answered, and errors show up in the card.
 - Browsers load a changed card right after an update instead of keeping the old one.
+- All dashboard screenshots in the README and the docs are retaken.
 
 ## 1.7.0 – 2026-12-26
 

@@ -27,6 +27,8 @@ says what it is doing right now.
 
 ![Settings](screenshots/settings.png)
 
+![History with wakes, sleeps and suppressed requests](screenshots/history.png)
+
 ## Saving settings
 
 As soon as something differs from the saved settings, a bar above the navigation shows the number
