@@ -75,5 +75,6 @@ overview. Nothing is installed.
 
 `family_page: {enabled: true}` serves a plain status page at `/family` on the dashboard port. It
 needs no login and only answers private networks (or the ones in `networks:`). It shows awake,
-starting (with a progress bar) or asleep, "Ready!" when the server is up, and a "Wake" button.
+starting (with a progress bar) or asleep, "Ready!" when the server is up, and a "Wake" button. A
+server counts as awake as soon as one of its services answers.
 Behind a proxy, list the proxy under `trusted_proxies`.
