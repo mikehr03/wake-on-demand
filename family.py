@@ -121,7 +121,7 @@ def allowed(cfg: FamilyConfig, ip: str) -> bool:
 
 
 def register_family(app: Flask, state: Any, get_automation: Callable[[], Any]) -> None:
-    pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="family")
+    pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="family")
 
     def config() -> FamilyConfig | None:
         return state.cfg.family_page
@@ -150,11 +150,13 @@ def register_family(app: Flask, state: Any, get_automation: Callable[[], Any]) -
         for k in keys:
             services = scfg.services_of(k)
             if services:
-                probes[k] = pool.submit(wakers[k].service_up, services[0], 0.6)
+                # Awake as soon as one service answers, like the dashboard: a single stopped
+                # service must not make a running server look asleep.
+                probes[k] = [pool.submit(wakers[k].service_up, s, 0.6) for s in services]
         out = []
         for k in keys:
             w = wakers[k]
-            up = bool(probes[k].result()) if k in probes else bool(getattr(get_automation(), "up", {}).get(k))
+            up = any([p.result() for p in probes[k]]) if k in probes else bool(getattr(get_automation(), "up", {}).get(k))
             waking = not up and bool(w.waiting or w._background)
             out.append({"key": k, "name": scfg.servers[k].name,
                         "state": "up" if up else ("waking" if waking else "down"),

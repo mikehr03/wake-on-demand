@@ -312,6 +312,25 @@ def test_family_page(tmp_path, slept):
     assert state.events.recent(kind="audit")[0]["client"] == "family:192.168.7.20"
 
 
+def test_family_page_awake_when_any_service_answers(tmp_path, slept, monkeypatch):
+    app = make_app(tmp_path)
+    reconfigure(app, tmp_path, {"family_page": {"enabled": True, "servers": ["big"]}}, services={
+        "first": {"port": 1001, "hostnames": ["first.example.com"]},
+        "second": {"port": 1002, "hostnames": ["second.example.com"]}})
+    answering = set()
+    monkeypatch.setattr(wake.Waker, "service_up", lambda self, svc, timeout=1.0: svc.key in answering)
+    c = app.test_client()
+
+    def shown():
+        return c.get("/family/state", environ_base={"REMOTE_ADDR": "192.168.7.20"}).json["servers"][0]["state"]
+
+    assert shown() == "down"
+    answering.add("second")
+    assert shown() == "up"
+    answering.add("first")
+    assert shown() == "up"
+
+
 def test_family_page_off_and_proxy(tmp_path, slept):
     app = make_app(tmp_path)
     assert app.test_client().get("/family").status_code == 404
